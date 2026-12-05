@@ -33,14 +33,20 @@
       image.src = source;
       return;
     }
-    load(pack).then((images) => {
-      const data = images[source];
-      if (!data) throw new Error('题图缺失');
+    resolve(source, pack).then((data) => {
       image.src = data;
     }).catch(() => {
       image.alt += '（加载失败，可重新打开该题）';
     });
   }
 
-  root.HeatAssets = { register, set };
+  async function resolve(source, pack) {
+    if (!pack) return source;
+    const images = await load(pack);
+    const data = images[source];
+    if (!data) throw new Error('题图缺失');
+    return data;
+  }
+
+  root.HeatAssets = { register, set, resolve };
 })(window);

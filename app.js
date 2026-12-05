@@ -903,7 +903,10 @@
       <div id="attempt-metrics"></div>
       <div id="attempt-detail"></div>`;
     document.getElementById("attempt-date").textContent = `${dateFormat.format(new Date(attempt.date))} · ${paperLabel(attempt, true)}`;
-    document.getElementById("attempt-navigation").append(button("返回考试记录", "secondary", () => showRecords(attempt.id)));
+    document.getElementById("attempt-navigation").append(
+      button("导出 PDF", "primary", () => exportAttempt(attempt.id)),
+      button("返回考试记录", "secondary", () => showRecords(attempt.id))
+    );
     document.getElementById("attempt-metrics").append(summaryMetrics([
       ["成绩", `${attempt.score} / ${attempt.maxScore ?? 100}`],
       ["用时", attempt.results ? formatClock(attempt.elapsedSeconds) : "旧版未记录"],
@@ -1401,7 +1404,34 @@
     if (result.mode !== "chapter" && result.elapsedSeconds >= examLimitSeconds) {
       counts.append(element("span", "chip incorrect", formatOvertime(result.elapsedSeconds - examLimitSeconds)));
     }
-    summary.append(score, counts);
+    const exports = element("div", "button-row");
+    exports.append(button("导出 PDF", "secondary", () => exportAttempt(activeAttemptId)));
+    summary.append(score, counts, exports, element("p", "panel-copy", "保存完整试卷、作答和解析；在打印窗口选择“另存为 PDF”。"));
+  }
+
+  function exportAttempt(id) {
+    if (!refreshForAction()) return;
+    const attempt = progress.attempts.find((entry) => entry.id === id);
+    const onError = (message) => {
+      let feedback = document.getElementById("pdf-export-notice");
+      if (!feedback) {
+        feedback = element("p", "notice error");
+        feedback.id = "pdf-export-notice";
+        feedback.setAttribute("role", "alert");
+        view.prepend(feedback);
+      }
+      feedback.textContent = message;
+    };
+    if (!attempt) {
+      onError("这次考试记录已不存在，请返回考试记录查看。");
+      return;
+    }
+    document.getElementById("pdf-export-notice")?.remove();
+    if (!window.HeatPdf) {
+      onError("PDF 导出功能尚未加载，请刷新网页后重试。");
+      return;
+    }
+    window.HeatPdf.open(attempt, { questions: byId, label: paperLabel(attempt, true), summarize: engine.summarizeResults, onError });
   }
 
   function confirmSubmit() {
