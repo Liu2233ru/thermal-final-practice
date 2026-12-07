@@ -54,7 +54,8 @@
   let practiceMode = "full";
   let chapterCount = "20";
   const selectedTopics = new Set();
-  let screen = "setup";
+  let screen = "overview";
+  let learningUI;
   let currentExam = [];
   let position = 0;
   let result = null;
@@ -64,7 +65,7 @@
   let libraryScope = "wrong";
   let libraryFilter = "all";
   let libraryPage = 0;
-  const bankFilters = { search: "", topic: "", source: "", type: "", points: "" };
+  const bankFilters = { search: "", topic: "", source: "", type: "", points: "", book: "" };
   let bankPage = 0;
   let recordsPage = 0;
   let activeAttemptId = "";
@@ -90,6 +91,7 @@
     try {
       if (!refreshProgress()) return "reset";
       engine.saveProgress(storage, progress);
+      learningUI?.updateBadge();
       storageWarning.hidden = true;
       return "saved";
     } catch (error) {
@@ -130,6 +132,7 @@
     storageWarning.hidden = true;
     backupMessage = { text: message, tone: "success" };
     showSetup(true);
+    learningUI?.updateBadge();
   }
 
   function clearLocalRecords() {
@@ -283,6 +286,7 @@
   }
 
   function paperLabel(paper, includeTopics = false) {
+    if (paper.review) return "错题间隔复习";
     if (paper.mode !== "chapter") return "期末模拟";
     if (!includeTopics) return "知识点练习";
     return "知识点练习 · " + paper.topicIds.map((id) => topicLabels.get(id) ?? id).join("、");
@@ -304,7 +308,7 @@
     for (const entry of progress.attempts.slice().sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5)) {
       const item = element("li");
       const date = new Date(entry.date);
-      const label = dateFormat.format(date) + (entry.mode === "chapter" ? " · 知识点练习" : "");
+      const label = dateFormat.format(date) + (entry.mode === "chapter" ? " · " + paperLabel(entry) : "");
       const record = button("", "record-link", () => openAttempt(entry.id));
       record.append(element("span", "", label), element("strong", "", `${entry.score} / ${entry.maxScore ?? 100}`));
       item.append(record);
@@ -701,6 +705,8 @@
           <select id="bank-topic" ${topics.length ? "" : "hidden"}><option value="">全部知识点</option></select>
           <label for="bank-source">题目来源</label>
           <select id="bank-source"><option value="">全部来源</option></select>
+          <label for="bank-book">教材原题</label>
+          <select id="bank-book"><option value="">全部题目</option><option value="chang">常树人教材原题转化</option><option value="song">宋锋等教材原题转化</option></select>
           <label for="bank-type">题型</label>
           <select id="bank-type">
             <option value="">全部题型</option><option value="single">单选</option><option value="multiple">多选</option>
@@ -756,6 +762,7 @@
   function renderBankEntries() {
     const words = bankFilters.search.trim().split(/\s+/).map(normalizeSearch).filter(Boolean);
     const matches = bank.filter((question) => {
+      if (bankFilters.book && question.bookSource?.book !== bankFilters.book) return false;
       if (bankFilters.type && question.type !== bankFilters.type) return false;
       if (bankFilters.points && String(question.points) !== bankFilters.points) return false;
       if (bankFilters.topic && topicById[question.id] !== bankFilters.topic) return false;
@@ -1108,12 +1115,37 @@
     }
   }
 
+  function beginReview(questionIds) {
+    if (!refreshForAction()) return;
+    const start = () => {
+      if (!refreshForAction()) return;
+      const dueIds = new Set(window.HeatLearning.dashboard(progress, bank, topicById, topics).due.map(row => row.id));
+      const nextExam = [...new Set(questionIds)].map(id => byId.get(id))
+        .filter(q => q && !q.archiveOnly && dueIds.has(q.id)).slice(0, 60);
+      if (!nextExam.length) { learningUI.showReview(); return; }
+      const topicIds = [...new Set(nextExam.map(q => topicById[q.id]))];
+      if (topicIds.some(id => !topicLabels.has(id))) {
+        showSetup(true); notice("题库更新尚未加载完整，请刷新网页后再开始复习。"); return;
+      }
+      progress.draft = {
+        mode: "chapter", review: true, topicIds,
+        maxScore: nextExam.reduce((sum, q) => sum + q.points, 0),
+        questionIds: nextExam.map(q => q.id), answers: {}, position: 0, startedAt: new Date().toISOString(),
+      };
+      currentExam = nextExam; position = 0; result = null; backupMessage = null; screen = "exam";
+      if (persist() !== "reset") renderExam(true);
+    };
+    if (progress.draft) confirmAction("开始错题复习？", "开始复习会覆盖当前尚未交卷的作答。", "开始复习", start);
+    else start();
+  }
+
   function resume() {
     if (!refreshForAction() || !progress.draft) return;
     const draft = progress.draft;
     const selected = draft.questionIds.map((id) => byId.get(id));
     if (selected.some((question) => !question)
         || selected.reduce((total, question) => total + question.points, 0) !== (draft.maxScore ?? 100)) {
+      showSetup(true);
       notice("题库已更新，这份暂存试卷无法继续。可以重新组卷。");
       return;
     }
@@ -1345,8 +1377,8 @@
     if (review) renderSummary();
 
     const actions = document.getElementById("question-actions");
-    const previous = button("← 上一题", "secondary", () => go(position - 1));
-    const next = button("下一题 →", "primary", () => go(position + 1));
+    const previous = button("上一题", "secondary", () => go(position - 1));
+    const next = button("下一题", "primary", () => go(position + 1));
     previous.disabled = position === 0;
     next.disabled = position === currentExam.length - 1;
     actions.append(previous);
@@ -1445,9 +1477,9 @@
 
   function submit() {
     if (screen !== "exam" || !progress.draft) return;
-    const { answers, mode, topicIds } = progress.draft;
+    const { answers, mode, topicIds, review } = progress.draft;
     const elapsedSeconds = elapsedExamSeconds();
-    result = { ...engine.grade(currentExam, answers), elapsedSeconds, mode, topicIds };
+    result = { ...engine.grade(currentExam, answers), elapsedSeconds, mode, topicIds, review };
     const answered = currentExam.length - result.unanswered;
     const date = new Date().toISOString();
     const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -1455,7 +1487,7 @@
     progress.attempts.unshift({
       id, date, score: result.score, answered, total: currentExam.length, elapsedSeconds,
       results: result.results.map(({ status, ...item }) => item),
-      ...(mode === "chapter" ? { mode, topicIds, maxScore: result.maxScore } : {}),
+      ...(mode === "chapter" ? { mode, topicIds, maxScore: result.maxScore, ...(review ? { review: true } : {}) } : {}),
     });
     progress.draft = null;
     if (persist() === "reset") return;
@@ -1508,6 +1540,9 @@
       backupMessage = { text: "导入失败。请选择由本网站导出的答题记录文件。", tone: "error" };
     }
     if (screen === "setup") showSetup();
+    else if (screen === "overview") learningUI.showOverview(false);
+    else if (screen === "mastery") learningUI.showMastery(false);
+    else if (screen === "review") learningUI.showReview(false);
   });
 
   window.addEventListener("storage", (event) => {
@@ -1521,18 +1556,59 @@
         renderLibraryEntries();
       } else if (screen === "records") {
         renderRecordEntries();
+      } else if (screen === "overview") {
+        learningUI.showOverview(false);
+      } else if (screen === "mastery") {
+        learningUI.showMastery(false);
+      } else if (screen === "review") {
+        learningUI.showReview(false);
       }
+      learningUI.updateBadge();
     } catch (error) {
       console.error(error);
     }
   });
 
+  let displayedDay = new Date().toDateString();
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && screen === "exam" && refreshForAction()) updateExamTimer();
+    if (document.hidden || !refreshForAction()) return;
+    if (screen === "exam") updateExamTimer();
+    const today = new Date().toDateString();
+    if (today !== displayedDay) {
+      displayedDay = today;
+      if (screen === "overview") learningUI.showOverview(false);
+      else if (screen === "mastery") learningUI.showMastery(false);
+      else if (screen === "review") learningUI.showReview(false);
+      learningUI.updateBadge();
+    }
   });
 
-  document.getElementById("home-button").addEventListener("click", () => showSetup(true));
+  learningUI = window.HeatDashboard.create({
+    view, bank, topics, topicById, getProgress: () => progress,
+    onEnter: (section, label) => { screen = section; activateSection(section); stopExamTimer(label); },
+    actions: {
+      setup: () => showSetup(true), resume, startReview: beginReview,
+      wrong: () => openLibrary("wrong"),
+      practiceTopics: (ids) => {
+        practiceMode = "chapter";
+        selectedTopics.clear(); ids.forEach(id => selectedTopics.add(id));
+        chapterCount = "20"; showSetup(true);
+      },
+      book: (book) => {
+        for (const key of Object.keys(bankFilters)) bankFilters[key] = "";
+        bankFilters.book = book; bankPage = 0; showBank();
+      },
+    },
+  });
+  document.getElementById("home-button").addEventListener("click", () => { if (refreshForAction()) learningUI.showOverview(); });
+  document.getElementById("records-backup").addEventListener("click", () => {
+    showSetup(); document.getElementById("backup-actions").scrollIntoView({ block: "center" });
+    document.querySelector("#backup-actions button").focus({ preventScroll: true });
+  });
   const sectionActions = {
+    overview: () => { if (refreshForAction()) learningUI.showOverview(); },
+    mastery: () => { if (refreshForAction()) learningUI.showMastery(); },
+    review: () => { if (refreshForAction()) learningUI.showReview(); },
     exam: () => showSetup(true),
     bank: () => showBank(),
     records: () => showRecords(),
@@ -1541,5 +1617,5 @@
   for (const control of sectionNav.querySelectorAll("[data-section]")) {
     control.addEventListener("click", sectionActions[control.dataset.section]);
   }
-  showSetup();
+  learningUI.showOverview(false);
 })();

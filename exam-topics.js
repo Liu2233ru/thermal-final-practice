@@ -158,3 +158,4 @@ for (const [topic, rows] of Object.entries({
 for (const question of window.HEAT_BANK) {
   if (question.topic) window.HEAT_TOPIC_BY_ID[question.id] = question.topic;
 }
+Object.assign(window.HEAT_TOPIC_BY_ID, window.HEAT_BOOK_TOPICS || {});

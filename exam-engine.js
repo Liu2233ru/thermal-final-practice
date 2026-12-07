@@ -200,6 +200,7 @@
   }
 
   function validPaper(record, count) {
+    if (record.review !== undefined && (record.review !== true || record.mode !== 'chapter')) return false;
     if (record.mode === undefined) return count === examLength;
     return record.mode === 'chapter' && validTopicIds(record.topicIds)
       && Number.isInteger(count) && count >= record.topicIds.length && count <= examLength
@@ -208,7 +209,7 @@
 
   function chapterFields(record) {
     return record.mode === 'chapter'
-      ? { mode: record.mode, topicIds: record.topicIds.slice(), maxScore: record.maxScore }
+      ? { mode: record.mode, topicIds: record.topicIds.slice(), maxScore: record.maxScore, ...(record.review ? { review: true } : {}) }
       : {};
   }
 

@@ -3,16 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#15345e">
-  <meta name="description" content="按热学期末卷配额模拟考试，也可按知识点组卷练习。">
-  <title>热学期末模拟</title>
+  <meta name="theme-color" content="#176b63">
+  <meta name="description" content="热学学习台：期末模拟、知识点练习、掌握度分析、错题间隔复习与教材原题。">
+  <title>热学学习台 · V5</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=4.2">
+  <link rel="stylesheet" href="styles.css?v=5.0">
+  <link rel="stylesheet" href="v5.css?v=5.0">
   <script src="vendor/katex/katex.min.js" defer></script>
   <script src="exam-math.js" defer></script>
   <script src="exam-assets.js?v=4.2" defer></script>
   <script src="exam-pdf.js?v=4.2" defer></script>
-  <script src="exam-engine.js?v=4.1" defer></script>
+  <script src="exam-engine.js?v=5.0" defer></script>
+  <script src="exam-learning.js?v=5.0" defer></script>
+  <script src="exam-dashboard.js?v=5.0" defer></script>
   <script src="questions-a.js?v=4" defer></script>
   <script src="questions-b.js?v=4" defer></script>
   <script src="questions-c.js?v=4" defer></script>
@@ -21,26 +24,32 @@
   <script src="questions-t.js?v=4" defer></script>
   <script src="questions-u.js?v=4" defer></script>
   <script src="questions-n.js?v=4.1" defer></script>
-  <script src="exam-topics.js?v=4.1" defer></script>
-  <script src="app.js?v=4.2" defer></script>
+  <script src="questions-book-chang.js?v=5.0" defer></script>
+  <script src="questions-book-song.js?v=5.0" defer></script>
+  <script src="exam-topics.js?v=5.0" defer></script>
+  <script src="app.js?v=5.0" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">跳到主要内容</a>
   <header class="site-header">
     <div class="header-inner">
-      <button class="wordmark" id="home-button" type="button" aria-label="热学期末模拟首页">
+      <button class="wordmark" id="home-button" type="button" aria-label="热学学习台首页">
         <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>热学期末模拟</span>
+        <span>热学学习台<small>THERMAL STUDY</small></span>
       </button>
-      <span class="header-state" id="header-state">模拟考试</span>
+      <div class="header-tools"><span class="version-badge">V5.0</span><span class="header-state" id="header-state">学习概览</span></div>
     </div>
     <nav class="workspace-nav" aria-label="学习分区">
       <div class="workspace-nav-inner">
-        <button type="button" data-section="exam" aria-current="page">模拟考试</button>
-        <button type="button" data-section="bank">题库全览</button>
-        <button type="button" data-section="records">考试记录</button>
-        <button type="button" data-section="library">错题复习</button>
+        <button type="button" data-section="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H15v-6H9v6H3Z"/></svg>学习概览</button>
+        <button type="button" data-section="exam"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h3"/></svg>模拟考试</button>
+        <button type="button" data-section="mastery"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17M8 16v-4m5 4V7m5 9v-6"/></svg>知识点掌握度</button>
+        <button type="button" data-section="review"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 1 1-1 7M4 3v5h5m3-1v5l3 2"/></svg>今日复习<span class="nav-count" id="review-count" hidden></span></button>
+        <button type="button" data-section="bank"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C8 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg>题库全览</button>
+        <button type="button" data-section="library"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5ZM9 8h6m-6 4h6m-6 4h3"/></svg>错题复习</button>
+        <button type="button" data-section="records"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M7 2v4m10-4v4M3 9h18M7 13h3m4 0h3m-10 4h3"/></svg>考试记录</button>
       </div>
+      <div class="sidebar-note"><strong>记录保存在本地</strong>无需登录。换电脑前，先导出一份备份。<button class="button secondary compact" type="button" id="records-backup">记录与备份</button></div>
     </nav>
   </header>
   <main id="content" class="shell" tabindex="-1">
