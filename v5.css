@@ -11,6 +11,11 @@ body{font-size:1rem;line-height:1.6}
 .header-state.exam-clock{color:var(--brand-dark);background:var(--blue-tint);border-color:#b7d9d1;font-size:16px}
 .header-state.exam-clock.overdue{color:#9b3036;background:#fff1f0;border-color:#eab5b9}
 .site-header.exam-active .version-badge{display:none}
+.full-topic-plan{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+.full-topic-plan summary{cursor:pointer;font-size:16px;font-weight:650;color:var(--ink)}
+.full-topic-plan>.panel-copy{margin-top:10px;font-size:14px}
+.topic-quotas td:first-child,.topic-quotas th:first-child{width:62%;white-space:normal}
+.topic-quotas td,.topic-quotas th{font-size:14px}
 .workspace-nav{position:fixed;top:76px;left:0;bottom:0;width:220px;z-index:2;border-bottom:0;border-right:1px solid var(--line);padding:32px 16px 20px}
 .workspace-nav-inner{display:flex;flex-direction:column;gap:7px;margin:0;padding:0}
 .workspace-nav button{display:flex;align-items:center;gap:13px;min-height:47px;text-align:left;border:0;border-radius:9px;padding:9px 13px;font-size:15px;color:#516c77;font-weight:550}

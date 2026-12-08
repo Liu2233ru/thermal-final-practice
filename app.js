@@ -257,10 +257,10 @@
       showChapterAvailability();
       return;
     }
-    const quotas = engine.availability(bank, availableIds());
+    const plan = engine.weightedAvailability(bank, topicById, availableIds());
+    const quotas = plan.groups;
     const quotaRows = document.getElementById("quota-rows");
     quotaRows.replaceChildren();
-    const shortages = [];
     for (const { type, points, available, required } of quotas) {
       const typeAndPoints = `${points} 分${typeLabel(type)}`;
       const row = element("tr");
@@ -269,13 +269,21 @@
         element("td", "", required),
         element("td", available < required ? "short" : "", available)
       );
-      if (available < required) shortages.push(`${typeAndPoints}缺 ${required - available} 道`);
       quotaRows.append(row);
     }
-    document.getElementById("start-exam").disabled = shortages.length > 0;
-    if (shortages.length) {
+    const topicRows = document.getElementById("full-topic-rows");
+    topicRows.replaceChildren();
+    for (const { id, required, available } of plan.topics) {
+      const row = element("tr");
+      row.dataset.topic = id;
+      row.append(element("td", "", topicLabels.get(id) ?? id), element("td", "", required),
+        element("td", available < required ? "short" : "", available));
+      topicRows.append(row);
+    }
+    document.getElementById("start-exam").disabled = !plan.feasible;
+    if (!plan.feasible) {
       const next = skipAnswered ? "。关闭「跳过做过的题」可以重新使用已答过的题。" : "，当前题库暂时无法组出完整试卷。";
-      notice(shortages.join("，") + next);
+      notice(plan.message.replace(/[。；]+$/, "") + next);
     } else {
       notice("");
     }
@@ -345,7 +353,7 @@
       <section class="hero" aria-labelledby="setup-heading">
         <div>
           <h1 id="setup-heading" tabindex="-1">热学期末模拟</h1>
-          <p>可抽题目 ${eligibleCount} 道 · 整卷按 2025–2026 热学 A 卷结构组卷</p>
+          <p>可抽题目 ${eligibleCount} 道 · 参考期末卷结构，按章节权重组卷</p>
         </div>
         <dl class="hero-stats">
           <div class="hero-stat"><dt>整卷题数</dt><dd>60</dd></div>
@@ -374,6 +382,15 @@
             <thead><tr><th scope="col">题型与分值</th><th scope="col">每卷所需</th><th scope="col">可抽题数</th></tr></thead>
             <tbody id="quota-rows"></tbody>
           </table>
+          <details class="full-topic-plan" id="full-topic-plan" open>
+            <summary>每卷章节安排</summary>
+            <p class="panel-copy">覆盖全部 8 个知识点，分子统计与两条热力学定律为重点。章节内随机抽题，题型和分值总量保持期末卷结构。</p>
+            <table class="quotas topic-quotas">
+              <thead><tr><th scope="col">知识点</th><th scope="col">每卷题数</th><th scope="col">可抽题数</th></tr></thead>
+              <tbody id="full-topic-rows"></tbody>
+            </table>
+            <p class="panel-copy">比例参考已提供真题，并为表面现象、相变各保留 2 题以覆盖课程。用于模拟复习，不代表老师本次命题比例。</p>
+          </details>
           <section id="chapter-settings" hidden aria-label="知识点练习设置">
             <fieldset class="chapter-topics">
               <legend>选择知识点（可多选）</legend>
@@ -405,7 +422,7 @@
       showAvailability();
     });
     const actions = document.getElementById("setup-actions");
-    const start = button("随机组卷", progress.draft ? "secondary" : "primary", begin);
+    const start = button("按考试结构组卷", progress.draft ? "secondary" : "primary", begin);
     start.id = "start-exam";
     if (progress.draft) {
       actions.append(button("继续上次作答", "primary", resume));
@@ -489,10 +506,11 @@
     const chapter = practiceMode === "chapter";
     document.getElementById("chapter-settings").hidden = !chapter;
     view.querySelector(".quotas").hidden = chapter;
-    document.getElementById("start-exam").textContent = chapter ? "开始知识点练习" : "随机组卷";
+    document.getElementById("full-topic-plan").hidden = chapter;
+    document.getElementById("start-exam").textContent = chapter ? "开始知识点练习" : "按考试结构组卷";
     document.getElementById("practice-description").textContent = chapter
       ? "选定知识点和题量后随机出题，记录实际用时。各题按原分值计分。"
-      : "每套限时 100 分钟，超时后仍可作答。交卷后查看得分和正确答案。";
+      : "按章节配额覆盖全课程，重点部分多抽题，同时满足 60 题、100 分及期末卷题型分值结构。限时 100 分钟，超时后仍可作答。";
     headerState.textContent = chapter ? "知识点练习" : "模拟考试";
     showAvailability();
   }
@@ -1166,7 +1184,7 @@
       try {
         nextExam = chapter
           ? engine.makeChapterExam(bank, topicById, topicIds, Number(chapterCount), availableIds())
-          : engine.makeExam(bank, availableIds());
+          : engine.makeWeightedExam(bank, topicById, availableIds());
       } catch (error) {
         console.error(error);
         renderHistory();

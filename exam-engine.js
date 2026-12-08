@@ -10,6 +10,26 @@
     { type: 'single', points: 3, required: 8 },
   ];
   const examLength = 60;
+  const fullExamTopics = Object.freeze([
+    { id: 'foundations', required: 9 },
+    { id: 'statistics', required: 16 },
+    { id: 'real-gas', required: 4 },
+    { id: 'first-law', required: 11 },
+    { id: 'second-law', required: 11 },
+    { id: 'transport', required: 5 },
+    { id: 'interfaces', required: 2 },
+    { id: 'phases', required: 2 },
+  ].map(Object.freeze));
+  // Columns follow blueprint: single/1, single/2, multiple/2, single/3.
+  const fullExamPreferences = [
+    [7, 2, 0, 0], [8, 6, 1, 1], [2, 1, 0, 1], [3, 4, 1, 3],
+    [4, 3, 2, 2], [2, 2, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0],
+  ];
+  const fullExamTopicLabels = [
+    '温度、平衡态与理想气体', '分子运动与统计分布', '实际气体与临界现象',
+    '热力学第一定律与典型过程', '热力学第二定律、熵与热机', '扩散、黏滞与热传导',
+    '表面张力与毛细现象', '相平衡与相变',
+  ];
 
   function validateBank(bank) {
     if (!Array.isArray(bank) || bank.length === 0) {
@@ -101,6 +121,133 @@
     }
     const usedFamilies = new Set();
     return shuffle(groups.flatMap(({ questions, required }) => takeQuestions(shuffle(questions), required, usedFamilies)));
+  }
+
+  function weightedPlan(bank, topicById, excludedIds, randomize = false) {
+    const topicIndices = new Map(fullExamTopics.map(({ id }, index) => [id, index]));
+    const pools = fullExamTopics.map(() => blueprint.map(() => []));
+    for (const question of eligibleQuestions(bank, excludedIds)) {
+      const topic = topicById instanceof Map ? topicById.get(question.id) : topicById?.[question.id];
+      const topicIndex = topicIndices.get(topic);
+      const groupIndex = blueprint.findIndex(({ type, points }) => question.type === type && question.points === points);
+      if (topicIndex !== undefined && groupIndex !== -1) pools[topicIndex][groupIndex].push(question);
+    }
+    const topics = fullExamTopics.map((topic, index) => ({
+      ...topic, available: pools[index].reduce((sum, questions) => sum + questions.length, 0),
+    }));
+    const groups = blueprint.map((group, index) => ({
+      ...group, available: pools.reduce((sum, row) => sum + row[index].length, 0),
+    }));
+    const groupLabel = ({ type, points }) => `${type === 'multiple' ? '多选' : '单选'}${points}分题`;
+    const shortages = [
+      ...topics.flatMap((topic, index) => topic.available < topic.required
+        ? [`${fullExamTopicLabels[index]}需要${topic.required}道、剩余${topic.available}道`] : []),
+      ...groups.flatMap(group => group.available < group.required
+        ? [`${groupLabel(group)}需要${group.required}道、剩余${group.available}道`] : []),
+    ];
+    if (shortages.length) {
+      return { topics, groups, feasible: false, message: `剩余题目不足：${shortages.join('；')}。`, cells: [] };
+    }
+
+    // Integral min-cost flow simultaneously enforces topic and scoring quotas.
+    // Preferred cells cost zero; only candidates above their target cost one.
+    // Reverse edges let later paths revise earlier choices instead of getting
+    // stuck at a greedy assignment or relaxing either side's quota.
+    const source = 0;
+    const topicStart = 1;
+    const groupStart = topicStart + topics.length;
+    const sink = groupStart + groups.length;
+    const graph = Array.from({ length: sink + 1 }, () => []);
+    function addEdge(from, to, capacity, cost) {
+      const forward = { to, reverse: graph[to].length, capacity, initial: capacity, cost };
+      const backward = { to: from, reverse: graph[from].length, capacity: 0, initial: 0, cost: -cost };
+      graph[from].push(forward);
+      graph[to].push(backward);
+      return forward;
+    }
+    const ordered = items => randomize ? shuffle(items) : items;
+    const topicEdges = [];
+    const groupEdges = [];
+    for (const index of ordered(topics.map((_, index) => index))) {
+      topicEdges[index] = addEdge(source, topicStart + index, topics[index].required, 0);
+    }
+    for (const index of ordered(groups.map((_, index) => index))) {
+      groupEdges[index] = addEdge(groupStart + index, sink, groups[index].required, 0);
+    }
+    const cells = pools.flatMap((row, topicIndex) => row.map((questions, groupIndex) => ({
+      topicIndex, groupIndex, questions, edges: [],
+    })));
+    for (const cell of ordered(cells)) {
+      const { topicIndex, groupIndex, questions } = cell;
+      const preferred = Math.min(questions.length, fullExamPreferences[topicIndex][groupIndex]);
+      if (preferred) cell.edges.push(addEdge(topicStart + topicIndex, groupStart + groupIndex, preferred, 0));
+      if (questions.length > preferred) {
+        cell.edges.push(addEdge(topicStart + topicIndex, groupStart + groupIndex, questions.length - preferred, 1));
+      }
+    }
+    let flow = 0;
+    const vertexOrder = ordered(graph.map((_, index) => index));
+    while (flow < examLength) {
+      const distances = Array(graph.length).fill(Infinity);
+      const previous = Array(graph.length).fill(null);
+      distances[source] = 0;
+      // The residual graph contains negative reverse costs. Bellman-Ford is
+      // small and deterministic here (14 vertices), without heuristic limits.
+      for (let pass = 1; pass < graph.length; pass++) {
+        let changed = false;
+        for (const from of vertexOrder) {
+          if (!Number.isFinite(distances[from])) continue;
+          for (const [index, edge] of graph[from].entries()) {
+            if (edge.capacity <= 0 || distances[from] + edge.cost >= distances[edge.to]) continue;
+            distances[edge.to] = distances[from] + edge.cost;
+            previous[edge.to] = { from, index };
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      if (!Number.isFinite(distances[sink])) break;
+      let amount = examLength - flow;
+      for (let to = sink; to !== source; to = previous[to].from) {
+        const { from, index } = previous[to];
+        amount = Math.min(amount, graph[from][index].capacity);
+      }
+      for (let to = sink; to !== source; to = previous[to].from) {
+        const { from, index } = previous[to];
+        const edge = graph[from][index];
+        edge.capacity -= amount;
+        graph[to][edge.reverse].capacity += amount;
+      }
+      flow += amount;
+    }
+    const feasible = flow === examLength;
+    let message = '';
+    if (!feasible) {
+      const blockedTopics = topics.flatMap((_, index) => topicEdges[index].capacity > 0 ? [fullExamTopicLabels[index]] : []);
+      const blockedGroups = groups.filter((_, index) => groupEdges[index].capacity > 0).map(groupLabel);
+      message = `知识点与题型的组合分布不足，仍缺${examLength - flow}道；${blockedTopics.join('、')}与${blockedGroups.join('、')}无法同时满足配额。可调整跳过已做题设置或改用按知识点练习。`;
+    }
+    return {
+      topics, groups, feasible, message,
+      cells: cells.map(cell => ({ ...cell, required: cell.edges.reduce((sum, edge) => sum + edge.initial - edge.capacity, 0) })),
+    };
+  }
+
+  function weightedAvailability(bank, topicById, excludedIds = []) {
+    const { topics, groups, feasible, message } = weightedPlan(bank, topicById, excludedIds);
+    return { topics, groups, feasible, message };
+  }
+
+  function makeWeightedExam(bank, topicById, excludedIds = []) {
+    const plan = weightedPlan(bank, topicById, excludedIds, true);
+    if (!plan.feasible) throw new Error(plan.message);
+    const familyCount = cell => new Set(cell.questions.map(question => question.family || question.id)).size;
+    const cells = shuffle(plan.cells.filter(({ required }) => required > 0));
+    // Give cells with few distinct families first choice. Within each cell,
+    // the existing selector prefers unused families before taking variants.
+    cells.sort((left, right) => familyCount(left) / left.required - familyCount(right) / right.required);
+    const usedFamilies = new Set();
+    return shuffle(cells.flatMap(({ questions, required }) => takeQuestions(shuffle(questions), required, usedFamilies)));
   }
 
   function chapterGroups(bank, topicById, topicIds, excludedIds) {
@@ -469,6 +616,7 @@
 
   root.HeatExam = {
     validateBank, availability, makeExam, grade, loadProgress, saveProgress, parseBackup, mergeProgress,
+    fullExamTopics, weightedAvailability, makeWeightedExam,
     recordSubmission, clearProgress, syncProgress, removeWrongQuestion, addWrongQuestion, summarizeResults,
     chapterAvailability, makeChapterExam,
     draftElapsedSeconds, pauseDraft, resumeDraft,
