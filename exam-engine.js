@@ -305,6 +305,19 @@
     };
   }
 
+  function addWrongQuestion(progress, id, date = new Date().toISOString()) {
+    const history = progress.questionHistory ?? {};
+    const previous = Object.hasOwn(history, id) ? history[id] : null;
+    if (!previous || previous.hadMistake) return progress;
+    return {
+      ...progress,
+      questionHistory: {
+        ...history,
+        [id]: { ...previous, hadMistake: true, wrongUpdatedAt: nextWrongUpdate(date, previous) },
+      },
+    };
+  }
+
   function recordSubmission(progress, results, date) {
     const history = new Map(Object.entries(progress.questionHistory ?? {}));
     const answered = new Set(progress.answeredIds);
@@ -346,7 +359,43 @@
       }
       normalizedAnswers[id] = [...new Set(selected)];
     }
-    return { questionIds, answers: normalizedAnswers, position, startedAt, ...chapterFields(draft) };
+    const timing = {};
+    if (draft.pausedAt !== undefined) {
+      if (draft.pausedAt !== null && (!validDate(draft.pausedAt)
+          || Date.parse(draft.pausedAt) < Date.parse(startedAt))) {
+        throw new Error('记录中的暂停计时无效。');
+      }
+      timing.pausedAt = draft.pausedAt;
+    }
+    if (draft.pausedMilliseconds !== undefined) {
+      if (!Number.isSafeInteger(draft.pausedMilliseconds) || draft.pausedMilliseconds < 0) {
+        throw new Error('记录中的暂停计时无效。');
+      }
+      timing.pausedMilliseconds = draft.pausedMilliseconds;
+    }
+    return { questionIds, answers: normalizedAnswers, position, startedAt, ...chapterFields(draft), ...timing };
+  }
+
+  function draftElapsedSeconds(draft, now = Date.now()) {
+    if (!draft) return 0;
+    const start = Date.parse(draft.startedAt);
+    const end = draft.pausedAt ? Date.parse(draft.pausedAt) : now;
+    const paused = draft.pausedMilliseconds ?? 0;
+    return Number.isFinite(start) && Number.isFinite(end)
+      ? Math.max(0, Math.floor((end - start - paused) / 1000)) : 0;
+  }
+
+  function pauseDraft(draft, now = Date.now()) {
+    if (!draft || draft.pausedAt) return draft;
+    return { ...draft, pausedAt: new Date(Math.max(now, Date.parse(draft.startedAt))).toISOString(),
+      pausedMilliseconds: draft.pausedMilliseconds ?? 0 };
+  }
+
+  function resumeDraft(draft, now = Date.now()) {
+    if (!draft?.pausedAt) return draft;
+    const paused = Math.max(0, now - Date.parse(draft.pausedAt));
+    return { ...draft, pausedAt: null,
+      pausedMilliseconds: Math.min(Number.MAX_SAFE_INTEGER, (draft.pausedMilliseconds ?? 0) + paused) };
   }
 
   function parseBackup(text) {
@@ -420,7 +469,8 @@
 
   root.HeatExam = {
     validateBank, availability, makeExam, grade, loadProgress, saveProgress, parseBackup, mergeProgress,
-    recordSubmission, clearProgress, syncProgress, removeWrongQuestion, summarizeResults,
+    recordSubmission, clearProgress, syncProgress, removeWrongQuestion, addWrongQuestion, summarizeResults,
     chapterAvailability, makeChapterExam,
+    draftElapsedSeconds, pauseDraft, resumeDraft,
   };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -80,6 +80,7 @@
         topicIds: attempt.topicIds?.slice(),
         results: attempt.results?.map((item) => ({ ...item, selected: item.selected.slice(), correct: item.correct.slice() })),
       };
+      const answeredCount = data.results?.filter((item) => item.selected.length > 0).length;
       const questions = questionMap(settings.questions);
       const date = new Date(data.date);
       const dateLabel = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
@@ -97,7 +98,7 @@
       const status = node('p', 'pdf-export-status');
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
-      toolbarText.append(node('h1', '', '试卷导出'), node('p', 'pdf-export-help', '在打印窗口将目标设为“另存为 PDF”，即可保存完整试卷。'), status);
+      toolbarText.append(node('h1', '', '试卷导出'), node('p', 'pdf-export-help', '在打印窗口将目标设为“另存为 PDF”，即可保存本次答题记录。'), status);
       const actions = node('div', 'pdf-toolbar-actions');
       const printButton = node('button', 'pdf-button pdf-button-primary', '保存为 PDF / 打印');
       printButton.type = 'button';
@@ -184,6 +185,9 @@
         metric(list, '已作答', `${data.answered} / ${data.total} 题`);
         metric(list, '考试限时', data.mode === 'chapter' ? '不限时' : '100 分钟');
         header.append(list);
+        if (data.results) {
+          header.append(node('p', 'pdf-export-scope', `仅导出已作答 ${answeredCount} 题；题号沿用原卷，成绩、满分和用时按原卷记录保留。`));
+        }
         if (data.mode !== 'chapter' && data.elapsedSeconds > examLimit) {
           const overtime = data.elapsedSeconds - examLimit;
           header.append(node('p', 'pdf-overtime', `已超时 ${Math.floor(overtime / 60)} 分 ${String(overtime % 60).padStart(2, '0')} 秒；以上成绩按实际交卷记录保留。`));
@@ -196,7 +200,7 @@
         if (typeof summarize !== 'function') throw new Error('试卷分析组件尚未就绪，请刷新原网页后重新导出。');
         const summary = summarize(items);
         const section = node('section', 'pdf-analysis');
-        section.append(node('h2', '', '试卷概览'));
+        section.append(node('h2', '', '原卷概览'));
         const incorrect = summary.results.filter((item) => item.status === 'incorrect').length;
         section.append(node('p', 'pdf-score-counts', `全对 ${summary.full} 题 · 部分得分 ${summary.partial} 题 · 答错 ${incorrect} 题 · 未作答 ${summary.unanswered} 题`));
         const table = node('table', 'pdf-analysis-table');
@@ -331,13 +335,13 @@
         retryButton.hidden = true;
         status.classList.remove('is-error');
         status.setAttribute('role', 'status');
-        status.textContent = '正在准备完整试卷，等待公式、图片和字体加载。就绪后将打开打印窗口。';
+        status.textContent = '正在准备答题记录，等待公式、图片和字体加载。就绪后将打开打印窗口。';
         paper.replaceChildren();
         for (const style of styles) style.remove();
         styles = [];
         try {
           await withTimeout((async () => {
-            const styleTasks = [loadStyle('vendor/katex/katex.min.css'), loadStyle('exam-pdf.css?v=4.2')];
+            const styleTasks = [loadStyle('vendor/katex/katex.min.css'), loadStyle('exam-pdf.css?v=5.1')];
             const imageTasks = [];
             // Attach rejection handlers before synchronous rendering can fail.
             const styleReady = Promise.all(styleTasks);
@@ -349,11 +353,18 @@
               paper.append(legacy);
             } else {
               const items = buildAnalysis(data.results);
-              const questionTitle = node('h2', 'pdf-questions-title', '逐题作答与解析');
-              paper.append(questionTitle, node('p', 'pdf-current-bank-note', '作答、正确答案及得分保留交卷时的记录；题干、示意图和解析采用当前题库内容。'));
-              items.forEach((item, index) => buildQuestion(item, index, imageTasks));
+              if (answeredCount) {
+                const questionTitle = node('h2', 'pdf-questions-title', '已作答题目与解析');
+                paper.append(questionTitle, node('p', 'pdf-current-bank-note', '仅列出已作答题目，题号沿用原卷。作答、正确答案及得分保留交卷时的记录；题干、示意图和解析采用当前题库内容。'));
+                items.forEach((item, index) => {
+                  if (item.selected.length > 0) buildQuestion(item, index, imageTasks);
+                });
+              } else {
+                paper.append(node('p', 'pdf-empty-answered', '没有已作答题。本次仅导出原卷成绩、用时和概览，不包含空白题目。'));
+              }
             }
-            const footer = node('footer', 'pdf-paper-footer', `共 ${data.total} 题 · 热学期末模拟`);
+            const exportScope = data.results ? `仅导出已作答 ${answeredCount} 题` : '成绩摘要';
+            const footer = node('footer', 'pdf-paper-footer', `原卷共 ${data.total} 题 · ${exportScope} · 热学期末模拟`);
             paper.append(footer);
             await Promise.all([styleReady, ...imageTasks]);
             // Trigger layout so KaTeX font requests join the child document's font set.
@@ -369,7 +380,7 @@
           doc.body.dataset.ready = 'true';
           paper.setAttribute('aria-busy', 'false');
           printButton.disabled = false;
-          status.textContent = '完整试卷已就绪。请在打印窗口选择“另存为 PDF”。';
+          status.textContent = '答题记录已就绪。请在打印窗口选择“另存为 PDF”。';
           print();
         } catch (error) {
           if (run !== generation || preview.closed) return;

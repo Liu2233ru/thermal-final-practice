@@ -71,6 +71,7 @@
   let activeAttemptId = "";
   let attemptFilter = "all";
   let attemptQuestionPage = 0;
+  const resultPositions = new Map();
 
   function showStorageWarning(message) {
     storageWarning.textContent = message;
@@ -80,6 +81,9 @@
   try {
     storage = window.localStorage;
     progress = engine.loadProgress(storage);
+    // The landing page is not an active attempt. Preserve saved pauses, and
+    // freeze older running drafts locally until the user chooses to resume.
+    progress.draft = engine.pauseDraft(progress.draft);
   } catch (error) {
     console.error(error);
     storage = null;
@@ -105,8 +109,20 @@
     if (!storage) return true;
     const latest = engine.loadProgress(storage);
     const wasReset = (progress.resetId ?? null) !== (latest.resetId ?? null);
+    const localDraft = progress.draft;
+    const savedDraft = latest.draft;
+    const pausedElsewhere = !wasReset && timerInterval !== null && localDraft && savedDraft?.pausedAt
+      && !localDraft.pausedAt && savedDraft.startedAt === localDraft.startedAt
+      && (savedDraft.pausedMilliseconds ?? 0) >= (localDraft.pausedMilliseconds ?? 0)
+      && savedDraft.questionIds.join(",") === localDraft.questionIds.join(",");
     progress = engine.syncProgress(progress, latest);
     if (wasReset) showClearedRecords("本地记录已在其他标签页清空。");
+    else if (pausedElsewhere) {
+      progress.draft = savedDraft;
+      backupMessage = { text: "试卷已在其他标签页保存并暂停，可点击继续上次作答。", tone: "success" };
+      showSetup(true);
+      return false;
+    }
     return !wasReset;
   }
 
@@ -128,6 +144,7 @@
     position = 0;
     result = null;
     activeAttemptId = "";
+    resultPositions.clear();
     recordsPage = 0;
     storageWarning.hidden = true;
     backupMessage = { text: message, tone: "success" };
@@ -161,8 +178,7 @@
   }
 
   function elapsedExamSeconds() {
-    const start = Date.parse(progress.draft.startedAt);
-    return Number.isFinite(start) ? Math.max(0, Math.floor((Date.now() - start) / 1000)) : 0;
+    return engine.draftElapsedSeconds(progress.draft);
   }
 
   function formatClock(seconds) {
@@ -200,6 +216,10 @@
     if (timerInterval !== null) {
       window.clearInterval(timerInterval);
       timerInterval = null;
+      if (progress.draft && !progress.draft.pausedAt) {
+        progress.draft = engine.pauseDraft(progress.draft);
+        persist();
+      }
     }
     siteHeader.classList.remove("exam-active");
     headerState.classList.remove("exam-clock", "overdue");
@@ -390,7 +410,7 @@
     if (progress.draft) {
       actions.append(button("继续上次作答", "primary", resume));
       const info = document.getElementById("resume-info");
-      info.textContent = `待继续 · ${paperLabel(progress.draft, true)} · ${progress.draft.questionIds.length} 题`;
+      info.textContent = `已暂停 · 已用 ${formatClock(engine.draftElapsedSeconds(progress.draft))} · ${paperLabel(progress.draft, true)} · ${progress.draft.questionIds.length} 题`;
       info.hidden = false;
     }
     actions.append(start);
@@ -490,7 +510,7 @@
   function historyLabel(record) {
     const status = historyStatus(record);
     if (status === "legacy") return "旧版记录";
-    if (status === "correct" && record.hadMistake) return "已订正";
+    if (status === "correct" && record.hadMistake) return "全对 · 已收录";
     return labels[status];
   }
 
@@ -548,7 +568,7 @@
           <div id="library-navigation" class="button-row"></div>
         </div>
         <p class="panel-copy">${libraryScope === "wrong"
-          ? "答错或部分得分的题会在交卷后收入错题库。移出的题仍可在「已做题」中回看。"
+          ? "答错或部分得分的题会在交卷后收入错题库。做对但还想巩固的题，也可在解析中手动加入。移出的题仍可在「已做题」中回看。"
           : "回看已交卷且实际作答过的题、正确答案及可用解析。"}</p>
         <div class="library-toolbar">
           <p id="library-results" class="panel-copy" role="status" tabindex="-1"></p>
@@ -823,6 +843,7 @@
   }
 
   function showRecords(restoreId = "") {
+    rememberResultPosition();
     screen = "records";
     activateSection("records");
     stopExamTimer("考试记录");
@@ -884,6 +905,7 @@
 
   function openAttempt(id) {
     if (!refreshForAction()) return;
+    rememberResultPosition();
     activeAttemptId = id;
     attemptFilter = "all";
     attemptQuestionPage = 0;
@@ -914,6 +936,11 @@
       button("导出 PDF", "primary", () => exportAttempt(attempt.id)),
       button("返回考试记录", "secondary", () => showRecords(attempt.id))
     );
+    if (canReviewAttempt(attempt)) {
+      document.getElementById("attempt-navigation").prepend(
+        button("返回本次作答", "secondary", () => restoreAttemptResult(attempt.id))
+      );
+    }
     document.getElementById("attempt-metrics").append(summaryMetrics([
       ["成绩", `${attempt.score} / ${attempt.maxScore ?? 100}`],
       ["用时", attempt.results ? formatClock(attempt.elapsedSeconds) : "旧版未记录"],
@@ -1065,6 +1092,9 @@
       view.replaceChildren(panel);
     }
     document.getElementById("question-actions").append(button("返回试卷详情", "primary", () => showAttempt(index)));
+    if (canReviewAttempt(attempt)) document.getElementById("question-actions").append(
+      button("返回本次作答", "secondary", () => restoreAttemptResult(attempt.id))
+    );
     window.scrollTo(0, 0);
     focusTarget.focus({ preventScroll: true });
   }
@@ -1075,6 +1105,55 @@
     node.textContent = backupMessage?.text || "";
     node.className = "notice setup-notice " + (backupMessage?.tone || "");
     node.hidden = !backupMessage;
+  }
+
+  function rememberResultPosition() {
+    if (screen === "result" && activeAttemptId) resultPositions.set(activeAttemptId, position);
+  }
+
+  function canReviewAttempt(attempt) {
+    return Array.isArray(attempt?.results) && attempt.results.length > 0
+      && attempt.results.every(item => byId.has(item.id));
+  }
+
+  function restoreAttemptResult(id) {
+    if (!refreshForAction()) return;
+    const attempt = progress.attempts.find(entry => entry.id === id);
+    if (!canReviewAttempt(attempt)) { showRecords(); return; }
+    currentExam = attempt.results.map(item => byId.get(item.id));
+    result = { ...engine.summarizeResults(attempt.results), elapsedSeconds: attempt.elapsedSeconds,
+      mode: attempt.mode, topicIds: attempt.topicIds, review: attempt.review };
+    activeAttemptId = id;
+    position = Math.min(currentExam.length - 1, resultPositions.get(id) ?? 0);
+    screen = "result";
+    renderExam(true);
+  }
+
+  function appendWrongQuestionControl(parent, question, item) {
+    if (!item?.selected?.length && !historyFor(question.id)?.selected?.length) return;
+    const row = element("div", "button-row");
+    const feedback = element("span", "panel-copy");
+    feedback.setAttribute("role", "status");
+    const control = button("", "secondary compact", () => {
+      if (!refreshForAction()) return;
+      const member = historyFor(question.id)?.hadMistake;
+      if (!historyFor(question.id)) {
+        const attempt = progress.attempts.find(entry => entry.id === activeAttemptId);
+        const snapshot = attempt?.results?.find(entry => entry.id === question.id && entry.selected.length);
+        if (!snapshot) return;
+        progress = engine.recordSubmission(progress, [snapshot], attempt.date);
+      }
+      progress = member ? engine.removeWrongQuestion(progress, question.id)
+        : engine.addWrongQuestion(progress, question.id);
+      const saved = persist();
+      if (saved === "reset") return;
+      control.textContent = historyFor(question.id)?.hadMistake ? "移出错题本" : "加入错题本";
+      feedback.textContent = member ? "已移出错题本。" : "已加入错题本，原成绩与答案保持不变。";
+      if (saved === "temporary") feedback.textContent += "当前浏览器未能保存。";
+    });
+    control.textContent = historyFor(question.id)?.hadMistake ? "移出错题本" : "加入错题本";
+    row.append(control, feedback);
+    parent.append(row);
   }
 
   function begin() {
@@ -1099,6 +1178,7 @@
         answers: {},
         position: 0,
         startedAt: new Date().toISOString(),
+        pausedAt: null, pausedMilliseconds: 0,
         ...(chapter ? { mode: "chapter", topicIds, maxScore: nextExam.reduce((sum, question) => sum + question.points, 0) } : {}),
       };
       currentExam = nextExam;
@@ -1131,6 +1211,7 @@
         mode: "chapter", review: true, topicIds,
         maxScore: nextExam.reduce((sum, q) => sum + q.points, 0),
         questionIds: nextExam.map(q => q.id), answers: {}, position: 0, startedAt: new Date().toISOString(),
+        pausedAt: null, pausedMilliseconds: 0,
       };
       currentExam = nextExam; position = 0; result = null; backupMessage = null; screen = "exam";
       if (persist() !== "reset") renderExam(true);
@@ -1154,6 +1235,8 @@
     result = null;
     screen = "exam";
     backupMessage = null;
+    progress.draft = engine.resumeDraft(draft);
+    if (persist() === "reset") return;
     renderExam(true);
   }
 
@@ -1338,6 +1421,7 @@
         appendMath(explanationText, explanation);
         feedback.append(explanationText);
       }
+      appendWrongQuestionControl(feedback, question, item);
       content.append(feedback);
       const sources = [...new Set(questionSources(question).map(sourceLabel))];
       if (sources.length) content.append(element("p", "question-source", `来源　${sources.join(" / ")}`));
@@ -1406,7 +1490,8 @@
         button("返回首页", "primary", () => showSetup(true))
       );
     } else {
-      answerActions.append(button("保存并返回", "secondary", () => showSetup(true)), button("交卷", "primary", confirmSubmit));
+      answerActions.append(button("保存并退出", "secondary", () => showSetup(true)), button("交卷", "primary", confirmSubmit));
+      answerActions.append(element("p", "panel-copy", "保存并退出会暂停计时，继续作答后接着累计。"));
     }
     if (focus) {
       window.scrollTo(0, 0);
@@ -1438,7 +1523,7 @@
     }
     const exports = element("div", "button-row");
     exports.append(button("导出 PDF", "secondary", () => exportAttempt(activeAttemptId)));
-    summary.append(score, counts, exports, element("p", "panel-copy", "保存完整试卷、作答和解析；在打印窗口选择“另存为 PDF”。"));
+    summary.append(score, counts, exports, element("p", "panel-copy", "仅导出本次已作答的题目、作答和解析；在打印窗口选择“另存为 PDF”。"));
   }
 
   function exportAttempt(id) {
@@ -1493,6 +1578,7 @@
     if (persist() === "reset") return;
     position = 0;
     activeAttemptId = id;
+    resultPositions.set(id, 0);
     screen = "result";
     renderExam();
     const summary = document.getElementById("result-summary");
@@ -1525,6 +1611,7 @@
       refreshForAction();
       const resetId = progress.resetId ?? null;
       const imported = engine.parseBackup(await file.text());
+      imported.draft = engine.pauseDraft(imported.draft);
       if (!refreshForAction() || (progress.resetId ?? null) !== resetId) {
         backupMessage = { text: "本地记录刚刚清空，请重新选择要导入的备份。", tone: "warning" };
         showBackupNotice();
@@ -1570,6 +1657,10 @@
   });
 
   let displayedDay = new Date().toDateString();
+  window.addEventListener("pagehide", () => stopExamTimer("作答已暂停"));
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && screen === "exam" && progress.draft?.pausedAt) resume();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !refreshForAction()) return;
     if (screen === "exam") updateExamTimer();

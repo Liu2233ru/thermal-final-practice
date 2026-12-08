@@ -34,6 +34,8 @@ button:focus-visible { outline: 3px solid #3264bd; outline-offset: 3px; }
 .pdf-metric dt { font-size: 14px; color: #52617a; }
 .pdf-metric dd { margin-top: 2px; font-size: 17px; font-weight: 650; }
 .pdf-overtime { margin-top: 12px; font-size: 14px; font-weight: 600; }
+.pdf-export-scope { margin-top: 12px; padding: 8px 10px; border: 1px solid #9eacbb; font-size: 14px; font-weight: 600; }
+.pdf-empty-answered { padding: 12px; border: 1px solid #9eacbb; }
 .pdf-analysis, .pdf-legacy { margin-bottom: 24px; }
 .pdf-paper h2 { font-size: 20px; line-height: 1.5; margin-bottom: 10px; }
 .pdf-score-counts { margin-bottom: 10px; font-weight: 550; }
@@ -95,6 +97,8 @@ button:focus-visible { outline: 3px solid #3264bd; outline-offset: 3px; }
   .pdf-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 11pt; gap: 9pt; }
   .pdf-metric dd { font-size: 11pt; }
   .pdf-overtime { font-size: 9.5pt; }
+  .pdf-export-scope { padding: 6pt 8pt; font-size: 9.5pt; border-color: #666; break-inside: avoid; }
+  .pdf-empty-answered { padding: 8pt; border-color: #666; break-inside: avoid; }
   .pdf-paper h2 { font-size: 14pt; margin-bottom: 7pt; break-after: avoid; }
   .pdf-analysis, .pdf-legacy { margin-bottom: 15pt; }
   .pdf-analysis-table { font-size: 9.5pt; break-inside: avoid; }
