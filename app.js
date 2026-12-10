@@ -46,6 +46,7 @@
   const topics = window.HEAT_TOPICS ?? [];
   const topicById = window.HEAT_TOPIC_BY_ID ?? {};
   const topicLabels = new Map(topics.map(({ id, label }) => [id, label]));
+  const papers = window.HEAT_PAPERS || [];
   const eligibleCount = bank.filter((question) => question.archiveOnly !== true).length;
   const sourceOptions = [...new Set(bank.flatMap((question) => questionSources(question).map((item) => item.source)))];
   let progress = { answeredIds: [], attempts: [], draft: null, questionHistory: {} };
@@ -193,10 +194,10 @@
 
   function updateExamTimer() {
     const elapsed = elapsedExamSeconds();
-    const chapter = progress.draft.mode === "chapter";
-    const remaining = examLimitSeconds - elapsed;
-    const overdue = !chapter && remaining <= 0;
-    const display = chapter ? `用时 ${formatClock(elapsed)}`
+    const limit = paperTimeLimit(progress.draft);
+    const remaining = limit === null ? 0 : limit - elapsed;
+    const overdue = limit !== null && remaining <= 0;
+    const display = limit === null ? `用时 ${formatClock(elapsed)}`
       : overdue ? formatOvertime(-remaining) : `剩余 ${formatClock(remaining)}`;
     if (headerState.textContent !== display) headerState.textContent = display;
     headerState.classList.toggle("overdue", overdue);
@@ -314,10 +315,111 @@
   }
 
   function paperLabel(paper, includeTopics = false) {
+    if (paper.mode === "past") return "原卷练习 · " + paper.paperTitle;
     if (paper.review) return "错题间隔复习";
     if (paper.mode !== "chapter") return "期末模拟";
     if (!includeTopics) return "知识点练习";
     return "知识点练习 · " + paper.topicIds.map((id) => topicLabels.get(id) ?? id).join("、");
+  }
+
+  function paperTimeLimit(paper) {
+    if (paper.mode === "chapter") return null;
+    return paper.mode === "past" ? paper.timeLimitSeconds : examLimitSeconds;
+  }
+
+  function pastFields(paper) {
+    return paper.mode === "past" ? { mode: "past", paperId: paper.paperId, paperTitle: paper.paperTitle,
+      sourceNumbers: paper.sourceNumbers.slice(), timeLimitSeconds: paper.timeLimitSeconds, maxScore: paper.maxScore } : {};
+  }
+
+  function sourceNumber(paper, index) {
+    return paper.mode === "past" ? paper.sourceNumbers[index] : index + 1;
+  }
+
+  function showPastPapers(focus = true) {
+    if (!refreshForAction()) return;
+    screen = "past";
+    activateSection("past");
+    stopExamTimer("往年真题");
+    view.innerHTML = `
+      <section class="page-heading" aria-labelledby="past-heading">
+        <div><p class="eyebrow">PAST PAPERS / 原卷练习</p>
+          <h1 id="past-heading" tabindex="-1">按原卷，练一遍考试。</h1>
+          <p class="panel-copy">保留原题顺序和原卷题号，投票题不计入。交卷后再查看答案与解析。</p>
+        </div>
+      </section>
+      <p class="notice past-paper-note">原卷练习每次保留整套题，不受“跳过做过的题”或模拟卷章节配额影响。保存并退出可暂停计时。</p>
+      <div class="past-paper-grid" id="past-paper-list"></div>`;
+    const list = document.getElementById("past-paper-list");
+    for (const paper of papers) {
+      const card = element("section", "panel past-paper-card");
+      card.dataset.paper = paper.id;
+      let questions = [], problem = "";
+      try { questions = engine.makePastPaper(bank, paper); }
+      catch (error) { problem = error.message; }
+      card.append(element("span", "chip", paper.kind === "practice" ? "配套练习卷" : "期末真题"),
+        element("h2", "", paper.title), element("p", "panel-copy", paper.description));
+      const stats = element("div", "past-paper-stats");
+      stats.append(element("strong", "", `${paper.expectedCount} 题 · ${paper.expectedMaxScore} 分`),
+        element("span", "", paper.timeLimitSeconds === null ? "不限时 · 记录实际用时" : `${Math.round(paper.timeLimitSeconds / 60)} 分钟 · 超时可继续`));
+      card.append(stats);
+      const attempts = progress.attempts.filter(entry => entry.mode === "past" && entry.paperId === paper.id)
+        .sort((left, right) => Date.parse(right.date) - Date.parse(left.date));
+      if (attempts.length) card.append(element("p", "panel-copy", `已练 ${attempts.length} 次 · 最近 ${attempts[0].score} / ${attempts[0].maxScore} 分`));
+      else card.append(element("p", "panel-copy", "还没有这套试卷的作答记录。"));
+      const actions = element("div", "button-row");
+      const start = button(attempts.length ? "重做这套原卷" : "开始原卷练习", "primary", () => beginPastPaper(paper.id));
+      start.id = "start-paper-" + paper.id;
+      start.disabled = Boolean(problem) || questions.length === 0;
+      actions.append(start);
+      if (progress.draft?.mode === "past" && progress.draft.paperId === paper.id) actions.append(button("继续上次作答", "secondary", resume));
+      if (attempts.length) actions.append(button("查看最近记录", "secondary", () => openAttempt(attempts[0].id)));
+      card.append(actions);
+      if (problem) card.append(element("p", "notice error", problem));
+      list.append(card);
+    }
+    if (!papers.length) list.append(element("p", "notice warning", "试卷目录未加载，请刷新页面后再试。"));
+    window.scrollTo(0, 0);
+    if (focus) document.getElementById("past-heading").focus({ preventScroll: true });
+  }
+
+  function beginPastPaper(id) {
+    if (!refreshForAction()) return;
+    const start = () => {
+      if (!refreshForAction()) return;
+      const paper = papers.find(item => item.id === id);
+      let questions;
+      try { questions = engine.makePastPaper(bank, paper); }
+      catch (error) { showPastPapers(); return; }
+      progress.draft = { mode: "past", paperId: paper.id, paperTitle: paper.title,
+        sourceNumbers: paper.items.map(item => item.sourceNumber), timeLimitSeconds: paper.timeLimitSeconds,
+        maxScore: questions.reduce((sum, q) => sum + q.points, 0),
+        questionIds: questions.map(q => q.id), answers: {}, position: 0,
+        startedAt: new Date().toISOString(), pausedAt: null, pausedMilliseconds: 0 };
+      currentExam = questions; position = 0; result = null; backupMessage = null; screen = "exam";
+      if (persist() !== "reset") renderExam(true);
+    };
+    if (progress.draft) confirmAction("开始这套原卷？", "开始原卷练习会覆盖当前尚未交卷的作答，已交卷记录会保留。", "开始原卷", start);
+    else start();
+  }
+
+  function paperQuestions(paper) {
+    const ids = paper.questionIds ?? paper.results?.map(item => item.id) ?? [];
+    if (paper.mode === "past") {
+      const original = papers.find(item => item.id === paper.paperId);
+      if (original) {
+        try {
+          const questions = engine.makePastPaper(bank, original);
+          if (questions.length === ids.length && questions.every((q, index) => q.id === ids[index])
+              && original.items.every((item, index) => item.sourceNumber === paper.sourceNumbers[index])) return questions;
+        } catch (error) { console.error(error); }
+      }
+    }
+    return ids.map((id, index) => {
+      const q = byId.get(id);
+      const snapshot = paper.results?.[index];
+      return q && paper.mode === "past" && snapshot ? { ...q, type: snapshot.type ?? q.type, points: snapshot.max } : q;
+    });
   }
 
   function renderHistory() {
@@ -336,7 +438,7 @@
     for (const entry of progress.attempts.slice().sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5)) {
       const item = element("li");
       const date = new Date(entry.date);
-      const label = dateFormat.format(date) + (entry.mode === "chapter" ? " · " + paperLabel(entry) : "");
+      const label = dateFormat.format(date) + (entry.mode ? " · " + paperLabel(entry) : "");
       const record = button("", "record-link", () => openAttempt(entry.id));
       record.append(element("span", "", label), element("strong", "", `${entry.score} / ${entry.maxScore ?? 100}`));
       item.append(record);
@@ -1063,7 +1165,7 @@
       const control = button("", "library-question", () => showAttemptQuestion(attempt, index));
       control.id = "attempt-question-" + index;
       const title = element("span", "library-question-title");
-      title.append(element("span", "attempt-question-number", `第 ${index + 1} 题`), document.createTextNode(" "));
+      title.append(element("span", "attempt-question-number", `${attempt.mode === "past" ? "原卷" : ""}第 ${sourceNumber(attempt, index)} 题`), document.createTextNode(" "));
       if (question) appendPreview(title, question);
       else title.append(document.createTextNode("此题的题干已移出当前题库。"));
       const meta = element("span", "library-question-meta");
@@ -1091,7 +1193,7 @@
     screen = "attempt-question";
     const item = engine.summarizeResults([attempt.results[index]]).results[0];
     const question = byId.get(item.id);
-    const caption = `试卷第 ${index + 1} / ${attempt.total} 题`;
+    const caption = `${attempt.mode === "past" ? `原卷第 ${sourceNumber(attempt, index)} 题 · ` : ""}试卷第 ${index + 1} / ${attempt.total} 题`;
     let focusTarget;
     if (question) {
       view.innerHTML = questionPanel;
@@ -1138,9 +1240,9 @@
     if (!refreshForAction()) return;
     const attempt = progress.attempts.find(entry => entry.id === id);
     if (!canReviewAttempt(attempt)) { showRecords(); return; }
-    currentExam = attempt.results.map(item => byId.get(item.id));
+    currentExam = paperQuestions(attempt);
     result = { ...engine.summarizeResults(attempt.results), elapsedSeconds: attempt.elapsedSeconds,
-      mode: attempt.mode, topicIds: attempt.topicIds, review: attempt.review };
+      mode: attempt.mode, topicIds: attempt.topicIds, review: attempt.review, ...pastFields(attempt) };
     activeAttemptId = id;
     position = Math.min(currentExam.length - 1, resultPositions.get(id) ?? 0);
     screen = "result";
@@ -1241,7 +1343,22 @@
   function resume() {
     if (!refreshForAction() || !progress.draft) return;
     const draft = progress.draft;
-    const selected = draft.questionIds.map((id) => byId.get(id));
+    if (draft.mode === "past") {
+      const original = papers.find(paper => paper.id === draft.paperId);
+      let matches = false;
+      try {
+        const originalQuestions = engine.makePastPaper(bank, original);
+        matches = originalQuestions.length === draft.questionIds.length
+          && originalQuestions.every((q, index) => q.id === draft.questionIds[index])
+          && original.items.every((item, index) => item.sourceNumber === draft.sourceNumbers[index])
+          && original.expectedMaxScore === draft.maxScore
+          && original.timeLimitSeconds === draft.timeLimitSeconds;
+      } catch (error) { console.error(error); }
+      if (!matches) {
+        showSetup(true); notice("原卷目录已更新，这份暂存试卷无法继续。请从往年真题重新选择原卷。"); return;
+      }
+    }
+    const selected = paperQuestions(draft);
     if (selected.some((question) => !question)
         || selected.reduce((total, question) => total + question.points, 0) !== (draft.maxScore ?? 100)) {
       showSetup(true);
@@ -1389,7 +1506,8 @@
       const node = grid.children[index];
       const status = review ? result.results[index].status : progress.draft.answers[question.id]?.length ? "answered" : "";
       node.className = status ? "question-jump " + status : "question-jump";
-      node.setAttribute("aria-label", `第 ${index + 1} 题，${review ? labels[status] : status ? "已答" : "未答"}`);
+      const paper = review ? result : progress.draft;
+      node.setAttribute("aria-label", `${paper.mode === "past" ? "原卷" : ""}第 ${sourceNumber(paper, index)} 题，${review ? labels[status] : status ? "已答" : "未答"}`);
       if (index === position) node.setAttribute("aria-current", "true");
     });
   }
@@ -1449,10 +1567,10 @@
 
   function renderExam(focus = false) {
     const review = screen === "result";
-    activateSection("exam");
+    const paper = review ? result : progress.draft;
+    activateSection(paper.mode === "past" ? "past" : "exam");
     if (review) stopExamTimer("交卷结果");
     else startExamTimer();
-    const paper = review ? result : progress.draft;
     view.innerHTML = `
       <div id="result-summary"></div>
       <div class="columns">
@@ -1463,19 +1581,20 @@
             <span id="progress-count" class="progress-label" aria-live="polite"></span>
           </div>
           <progress id="exam-progress" aria-label="作答进度" value="0" max="${currentExam.length}" ${review ? "hidden" : ""}></progress>
-          <p id="exam-scope" class="panel-copy" ${paper.mode === "chapter" ? "" : "hidden"}></p>
+          <p id="exam-scope" class="panel-copy" ${paper.mode ? "" : "hidden"}></p>
           ${review ? '<p class="panel-copy">点击题号查看得分和答案。</p>' : ""}
           <nav class="question-grid" id="question-grid" aria-label="跳到指定题目"></nav>
           <div class="button-row answer-actions" id="answer-actions"></div>
         </aside>
       </div>`;
-    if (paper.mode === "chapter") {
+    if (paper.mode) {
       document.getElementById("exam-scope").textContent = paperLabel(paper, true);
     }
 
     const question = currentExam[position];
     const item = review ? result.results[position] : null;
-    const { optionGroup, focusTarget } = renderQuestion(question, `第 ${position + 1} / ${currentExam.length} 题`, item);
+    const caption = `${paper.mode === "past" ? `原卷第 ${sourceNumber(paper, position)} 题 · ` : ""}第 ${position + 1} / ${currentExam.length} 题`;
+    const { optionGroup, focusTarget } = renderQuestion(question, caption, item);
     if (review) renderSummary();
 
     const actions = document.getElementById("question-actions");
@@ -1494,7 +1613,7 @@
 
     const grid = document.getElementById("question-grid");
     currentExam.forEach((_, index) => {
-      const jump = element("button", "question-jump", index + 1);
+      const jump = element("button", "question-jump", sourceNumber(paper, index));
       jump.type = "button";
       jump.addEventListener("click", () => go(index));
       grid.append(jump);
@@ -1507,8 +1626,9 @@
         button("查看错题库", "secondary", () => openLibrary("wrong")),
         button("返回首页", "primary", () => showSetup(true))
       );
+      if (paper.mode === "past") answerActions.append(button("返回往年真题", "secondary", () => showPastPapers()));
     } else {
-      answerActions.append(button("保存并退出", "secondary", () => showSetup(true)), button("交卷", "primary", confirmSubmit));
+      answerActions.append(button("保存并退出", "secondary", () => paper.mode === "past" ? showPastPapers() : showSetup(true)), button("交卷", "primary", confirmSubmit));
       answerActions.append(element("p", "panel-copy", "保存并退出会暂停计时，继续作答后接着累计。"));
     }
     if (focus) {
@@ -1536,8 +1656,9 @@
       ...scoreChips(result),
       element("span", "chip", `用时 ${formatClock(result.elapsedSeconds)}`)
     );
-    if (result.mode !== "chapter" && result.elapsedSeconds >= examLimitSeconds) {
-      counts.append(element("span", "chip incorrect", formatOvertime(result.elapsedSeconds - examLimitSeconds)));
+    const limit = paperTimeLimit(result);
+    if (limit !== null && result.elapsedSeconds >= limit) {
+      counts.append(element("span", "chip incorrect", formatOvertime(result.elapsedSeconds - limit)));
     }
     const exports = element("div", "button-row");
     exports.append(button("导出 PDF", "secondary", () => exportAttempt(activeAttemptId)));
@@ -1580,9 +1701,10 @@
 
   function submit() {
     if (screen !== "exam" || !progress.draft) return;
-    const { answers, mode, topicIds, review } = progress.draft;
+    const draft = progress.draft;
+    const { answers, mode, topicIds, review } = draft;
     const elapsedSeconds = elapsedExamSeconds();
-    result = { ...engine.grade(currentExam, answers), elapsedSeconds, mode, topicIds, review };
+    result = { ...engine.grade(currentExam, answers), elapsedSeconds, mode, topicIds, review, ...pastFields(draft) };
     const answered = currentExam.length - result.unanswered;
     const date = new Date().toISOString();
     const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -1591,6 +1713,7 @@
       id, date, score: result.score, answered, total: currentExam.length, elapsedSeconds,
       results: result.results.map(({ status, ...item }) => item),
       ...(mode === "chapter" ? { mode, topicIds, maxScore: result.maxScore, ...(review ? { review: true } : {}) } : {}),
+      ...pastFields(draft),
     });
     progress.draft = null;
     if (persist() === "reset") return;
@@ -1645,6 +1768,7 @@
       backupMessage = { text: "导入失败。请选择由本网站导出的答题记录文件。", tone: "error" };
     }
     if (screen === "setup") showSetup();
+    else if (screen === "past") showPastPapers(false);
     else if (screen === "overview") learningUI.showOverview(false);
     else if (screen === "mastery") learningUI.showMastery(false);
     else if (screen === "review") learningUI.showReview(false);
@@ -1661,6 +1785,8 @@
         renderLibraryEntries();
       } else if (screen === "records") {
         renderRecordEntries();
+      } else if (screen === "past") {
+        showPastPapers(false);
       } else if (screen === "overview") {
         learningUI.showOverview(false);
       } else if (screen === "mastery") {
@@ -1697,6 +1823,7 @@
     onEnter: (section, label) => { screen = section; activateSection(section); stopExamTimer(label); },
     actions: {
       setup: () => showSetup(true), resume, startReview: beginReview,
+      past: () => showPastPapers(),
       wrong: () => openLibrary("wrong"),
       practiceTopics: (ids) => {
         practiceMode = "chapter";
@@ -1719,6 +1846,7 @@
     mastery: () => { if (refreshForAction()) learningUI.showMastery(); },
     review: () => { if (refreshForAction()) learningUI.showReview(); },
     exam: () => showSetup(true),
+    past: () => showPastPapers(),
     bank: () => showBank(),
     records: () => showRecords(),
     library: () => openLibrary("wrong"),

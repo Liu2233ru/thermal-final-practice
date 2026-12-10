@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#176b63">
   <meta name="description" content="热学学习台：期末模拟、知识点练习、掌握度分析、错题间隔复习与教材原题。">
-  <title>热学学习台 · V5.2</title>
+  <title>热学学习台 · V5.3</title>
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="styles.css?v=5.0">
-  <link rel="stylesheet" href="v5.css?v=5.2">
+  <link rel="stylesheet" href="v5.css?v=5.3">
   <script src="vendor/katex/katex.min.js" defer></script>
   <script src="exam-math.js" defer></script>
   <script src="exam-assets.js?v=4.2" defer></script>
-  <script src="exam-pdf.js?v=5.1" defer></script>
-  <script src="exam-engine.js?v=5.2" defer></script>
+  <script src="exam-pdf.js?v=5.3" defer></script>
+  <script src="exam-engine.js?v=5.3" defer></script>
   <script src="exam-learning.js?v=5.0" defer></script>
-  <script src="exam-dashboard.js?v=5.0" defer></script>
+  <script src="exam-dashboard.js?v=5.3" defer></script>
   <script src="questions-a.js?v=4" defer></script>
   <script src="questions-b.js?v=4" defer></script>
   <script src="questions-c.js?v=4" defer></script>
@@ -27,7 +27,8 @@
   <script src="questions-book-chang.js?v=5.0" defer></script>
   <script src="questions-book-song.js?v=5.0" defer></script>
   <script src="exam-topics.js?v=5.0" defer></script>
-  <script src="app.js?v=5.2" defer></script>
+  <script src="exam-papers.js?v=5.3" defer></script>
+  <script src="app.js?v=5.3" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">跳到主要内容</a>
@@ -37,12 +38,13 @@
         <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>热学学习台<small>THERMAL STUDY</small></span>
       </button>
-      <div class="header-tools"><span class="version-badge">V5.2</span><span class="header-state" id="header-state">学习概览</span></div>
+      <div class="header-tools"><span class="version-badge">V5.3</span><span class="header-state" id="header-state">学习概览</span></div>
     </div>
     <nav class="workspace-nav" aria-label="学习分区">
       <div class="workspace-nav-inner">
         <button type="button" data-section="overview" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H15v-6H9v6H3Z"/></svg>学习概览</button>
         <button type="button" data-section="exam"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h6m-6 4h6m-6 4h3"/></svg>模拟考试</button>
+        <button type="button" data-section="past"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5ZM15 3v5h4M9 12h6m-6 4h6"/></svg>往年真题</button>
         <button type="button" data-section="mastery"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17M8 16v-4m5 4V7m5 9v-6"/></svg>知识点掌握度</button>
         <button type="button" data-section="review"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 1 1-1 7M4 3v5h5m3-1v5l3 2"/></svg>今日复习<span class="nav-count" id="review-count" hidden></span></button>
         <button type="button" data-section="bank"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C8 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg>题库全览</button>

@@ -123,6 +123,90 @@
     return shuffle(groups.flatMap(({ questions, required }) => takeQuestions(shuffle(questions), required, usedFamilies)));
   }
 
+  function validSourceNumbers(numbers, count) {
+    return Array.isArray(numbers) && numbers.length === count
+      && numbers.every(number => Number.isSafeInteger(number) && number > 0 && number <= 10000)
+      && new Set(numbers).size === numbers.length;
+  }
+
+  function validPaperTitle(title) {
+    return typeof title === 'string' && title.trim().length > 0 && title.length <= 200;
+  }
+
+  function validPastTimeLimit(seconds) {
+    return seconds === null || Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400;
+  }
+
+  function preparePastPaper(bank, paper) {
+    if (!paper || !validId(paper.id) || !validPaperTitle(paper.title)
+        || !['exam', 'practice'].includes(paper.kind) || !validPastTimeLimit(paper.timeLimitSeconds)
+        || !Array.isArray(paper.items) || !Number.isInteger(paper.expectedCount)
+        || paper.expectedCount < 1 || paper.expectedCount > 120 || paper.items.length !== paper.expectedCount
+        || !Number.isInteger(paper.expectedMaxScore) || paper.expectedMaxScore < paper.expectedCount
+        || paper.expectedMaxScore > paper.expectedCount * 3) {
+      throw new Error('原卷目录信息无效，无法恢复试卷。');
+    }
+    const numbers = paper.items.map(item => item?.sourceNumber);
+    const ids = paper.items.map(item => item?.questionId);
+    const excluded = paper.excludedNumbers === undefined ? [] : paper.excludedNumbers;
+    if (!validSourceNumbers(numbers, paper.expectedCount) || !ids.every(validId)
+        || new Set(ids).size !== ids.length || !Array.isArray(excluded)
+        || !validSourceNumbers(excluded, excluded.length)
+        || excluded.some(number => numbers.includes(number))) {
+      throw new Error('原卷题号或题目编号重复、缺失，或与不计分题冲突。');
+    }
+    if (!Array.isArray(bank)) throw new Error('题库未加载，无法恢复原卷。');
+    const byId = new Map();
+    for (const question of bank) {
+      if (!question || !validId(question.id) || byId.has(question.id)) {
+        throw new Error('题库含无效或重复编号，无法恢复原卷。');
+      }
+      byId.set(question.id, question);
+    }
+    const questions = paper.items.map(item => {
+      const original = byId.get(item.questionId);
+      if (!original) throw new Error(`原卷第 ${item.sourceNumber} 题缺失，无法完整恢复试卷。`);
+      const type = item.type === undefined ? original.type : item.type;
+      const points = item.points === undefined ? original.points : item.points;
+      if (!blueprint.some(group => group.type === type && group.points === points)) {
+        throw new Error(`原卷第 ${item.sourceNumber} 题的题型或分值无效。`);
+      }
+      // A paper may contain archived duplicates. That flag only excludes them
+      // from random draws; it must never remove an original paper's question.
+      return { ...original, type, points,
+        ...(Array.isArray(original.options) ? { options: original.options.slice() } : {}),
+        ...(Array.isArray(original.answer) ? { answer: original.answer.slice() } : {}),
+        ...(Array.isArray(original.optionImages) ? { optionImages: original.optionImages.slice() } : {}),
+      };
+    });
+    validateBank(questions);
+    const maxScore = questions.reduce((sum, question) => sum + question.points, 0);
+    if (maxScore !== paper.expectedMaxScore) {
+      throw new Error(`原卷分值不一致：目录记录 ${paper.expectedMaxScore} 分，题目合计 ${maxScore} 分。`);
+    }
+    return { questions, maxScore };
+  }
+
+  function validatePastPaper(bank, paper) {
+    preparePastPaper(bank, paper);
+    return paper;
+  }
+
+  function makePastPaper(bank, paper) {
+    return preparePastPaper(bank, paper).questions;
+  }
+
+  function pastPaperAvailability(bank, paper) {
+    try {
+      const { questions, maxScore } = preparePastPaper(bank, paper);
+      return { available: questions.length, required: paper.expectedCount, maxScore, feasible: true, message: '' };
+    } catch (error) {
+      const ids = new Set(Array.isArray(bank) ? bank.map(question => question?.id) : []);
+      const available = Array.isArray(paper?.items) ? paper.items.filter(item => ids.has(item?.questionId)).length : 0;
+      return { available, required: paper?.expectedCount ?? 0, maxScore: null, feasible: false, message: error.message };
+    }
+  }
+
   function weightedPlan(bank, topicById, excludedIds, randomize = false) {
     const topicIndices = new Map(fullExamTopics.map(({ id }, index) => [id, index]));
     const pools = fullExamTopics.map(() => blueprint.map(() => []));
@@ -349,12 +433,23 @@
   function validPaper(record, count) {
     if (record.review !== undefined && (record.review !== true || record.mode !== 'chapter')) return false;
     if (record.mode === undefined) return count === examLength;
+    if (record.mode === 'past') {
+      return Number.isInteger(count) && count > 0 && count <= 120
+        && validId(record.paperId) && validPaperTitle(record.paperTitle)
+        && validSourceNumbers(record.sourceNumbers, count) && validPastTimeLimit(record.timeLimitSeconds)
+        && Number.isInteger(record.maxScore) && record.maxScore >= count && record.maxScore <= 3 * count;
+    }
     return record.mode === 'chapter' && validTopicIds(record.topicIds)
       && Number.isInteger(count) && count >= record.topicIds.length && count <= examLength
       && Number.isInteger(record.maxScore) && record.maxScore >= count && record.maxScore <= 3 * count;
   }
 
   function chapterFields(record) {
+    if (record.mode === 'past') {
+      return { mode: record.mode, paperId: record.paperId, paperTitle: record.paperTitle,
+        sourceNumbers: record.sourceNumbers.slice(), timeLimitSeconds: record.timeLimitSeconds,
+        maxScore: record.maxScore };
+    }
     return record.mode === 'chapter'
       ? { mode: record.mode, topicIds: record.topicIds.slice(), maxScore: record.maxScore, ...(record.review ? { review: true } : {}) }
       : {};
@@ -364,7 +459,7 @@
     return attempt && validId(attempt.id) && validDate(attempt.date)
       && validPaper(attempt, attempt.total)
       && Number.isInteger(attempt.score) && attempt.score >= 0
-      && attempt.score <= (attempt.mode === 'chapter' ? attempt.maxScore : 100)
+      && attempt.score <= (attempt.mode === 'chapter' || attempt.mode === 'past' ? attempt.maxScore : 100)
       && Number.isInteger(attempt.answered) && attempt.answered >= 0 && attempt.answered <= attempt.total;
   }
 
@@ -617,6 +712,7 @@
   root.HeatExam = {
     validateBank, availability, makeExam, grade, loadProgress, saveProgress, parseBackup, mergeProgress,
     fullExamTopics, weightedAvailability, makeWeightedExam,
+    makePastPaper, validatePastPaper, pastPaperAvailability,
     recordSubmission, clearProgress, syncProgress, removeWrongQuestion, addWrongQuestion, summarizeResults,
     chapterAvailability, makeChapterExam,
     draftElapsedSeconds, pauseDraft, resumeDraft,

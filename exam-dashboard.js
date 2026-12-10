@@ -84,6 +84,7 @@
       }
       const buttons = node('div', 'button-row');
       buttons.append(button(stats.totals.due ? '开始今日复习' : '开始模拟与练习', 'primary', stats.totals.due ? () => showReview() : actions.setup), button('按薄弱点练习', 'focus-secondary', () => showMastery()));
+      buttons.append(button('练习往年真题', 'focus-secondary', actions.past));
       if (getProgress().draft) buttons.append(button('继续上次作答', 'focus-secondary', actions.resume));
       focusCard.append(metrics, buttons);
       const trend = card('近期学习表现', '最近 7 天，每题每天首次作答的全对率。');

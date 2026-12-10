@@ -78,6 +78,7 @@
       const data = {
         ...attempt,
         topicIds: attempt.topicIds?.slice(),
+        sourceNumbers: attempt.sourceNumbers?.slice(),
         results: attempt.results?.map((item) => ({ ...item, selected: item.selected.slice(), correct: item.correct.slice() })),
       };
       const answeredCount = data.results?.filter((item) => item.selected.length > 0).length;
@@ -177,19 +178,20 @@
       function buildHeader() {
         const header = node('header', 'pdf-paper-header');
         header.append(node('p', 'pdf-eyebrow', '热学期末模拟 · 作答归档'), node('h1', '', '试卷与答题记录'));
-        header.append(node('p', 'pdf-paper-scope', settings.label || (data.mode === 'chapter' ? '知识点练习' : '模拟考试')));
+        header.append(node('p', 'pdf-paper-scope', settings.label || (data.mode === 'past' ? `原卷练习 · ${data.paperTitle}` : data.mode === 'chapter' ? '知识点练习' : '模拟考试')));
         header.append(node('p', 'pdf-date', `交卷时间：${dateLabel}`));
         const list = node('dl', 'pdf-metrics');
         metric(list, '成绩', `${data.score} / ${data.maxScore ?? 100} 分`);
         metric(list, '实际用时', clock(data.elapsedSeconds));
         metric(list, '已作答', `${data.answered} / ${data.total} 题`);
-        metric(list, '考试限时', data.mode === 'chapter' ? '不限时' : '100 分钟');
+        const limit = data.mode === 'chapter' ? null : data.mode === 'past' ? data.timeLimitSeconds : examLimit;
+        metric(list, '考试限时', limit === null ? '不限时' : `${Math.round(limit / 60)} 分钟`);
         header.append(list);
         if (data.results) {
           header.append(node('p', 'pdf-export-scope', `仅导出已作答 ${answeredCount} 题；题号沿用原卷，成绩、满分和用时按原卷记录保留。`));
         }
-        if (data.mode !== 'chapter' && data.elapsedSeconds > examLimit) {
-          const overtime = data.elapsedSeconds - examLimit;
+        if (limit !== null && data.elapsedSeconds > limit) {
+          const overtime = data.elapsedSeconds - limit;
           header.append(node('p', 'pdf-overtime', `已超时 ${Math.floor(overtime / 60)} 分 ${String(overtime % 60).padStart(2, '0')} 秒；以上成绩按实际交卷记录保留。`));
         }
         paper.append(header);
@@ -233,7 +235,7 @@
           ['错题及部分得分题号', (item) => item.status === 'incorrect' || item.status === 'partial'],
           ['未作答题号', (item) => item.status === 'unanswered'],
         ]) {
-          const numbers = summary.results.flatMap((item, index) => match(item) ? [index + 1] : []);
+          const numbers = summary.results.flatMap((item, index) => match(item) ? [data.mode === 'past' ? data.sourceNumbers[index] : index + 1] : []);
           section.append(node('p', 'pdf-question-index', `${label}：${numbers.join('、') || '无'}`));
         }
         paper.append(section);
@@ -244,7 +246,8 @@
         const question = questions?.get(item.id);
         const section = node('section', 'pdf-question');
         const heading = node('div', 'pdf-question-heading');
-        heading.append(node('h3', '', `第 ${index + 1} 题`), node('p', '', `${typeName(item.type || question?.type)} · ${item.max} 分 · ${resultLabels[item.status]} · 得分 ${item.score} / ${item.max}`));
+        const number = data.mode === 'past' ? data.sourceNumbers[index] : index + 1;
+        heading.append(node('h3', '', `${data.mode === 'past' ? '原卷' : ''}第 ${number} 题`), node('p', '', `${typeName(item.type || question?.type)} · ${item.max} 分 · ${resultLabels[item.status]} · 得分 ${item.score} / ${item.max}`));
         section.append(heading);
         if (!question) {
           section.append(node('p', 'pdf-missing-question', '此题题干已移出当前题库，以下保留交卷时的作答、答案与得分。'));
@@ -254,7 +257,7 @@
             appendMath(stem, question.stem);
             section.append(stem);
           }
-          if (question.image) addImage(section, question.image, question.assetPack, `第 ${index + 1} 题示意图`, imageTasks);
+          if (question.image) addImage(section, question.image, question.assetPack, `第 ${number} 题示意图`, imageTasks);
           if (question.reference?.trim()) {
             const reference = node('section', 'pdf-reference');
             const content = node('div');
@@ -270,7 +273,7 @@
             const textNode = node('div');
             appendMath(textNode, text);
             content.append(textNode);
-            if (question.optionImages?.[optionIndex]) addImage(content, question.optionImages[optionIndex], question.assetPack, `第 ${index + 1} 题选项 ${letter(optionIndex)} 的图片`, imageTasks);
+            if (question.optionImages?.[optionIndex]) addImage(content, question.optionImages[optionIndex], question.assetPack, `第 ${number} 题选项 ${letter(optionIndex)} 的图片`, imageTasks);
             let note = '';
             if (item.correct.includes(optionIndex)) note = item.selected.includes(optionIndex) ? '已选 · 正确' : '正确选项';
             else if (item.selected.includes(optionIndex)) note = '已选 · 错误';
