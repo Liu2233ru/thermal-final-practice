@@ -1,4 +1,5 @@
 :root{--canvas:#f3f7f8;--ink:#203b46;--muted:#5a707c;--line:#e0e9eb;--brand:#147d72;--brand-dark:#0d675e;--blue-tint:#eaf5f3;--surface:#fff;font-size:16px}
+.workspace-nav .drill450-entry{display:flex;align-items:center;gap:13px;min-height:47px;text-align:left;border:0;border-radius:9px;padding:9px 13px;font-size:15px;font-weight:600;color:var(--brand-dark);background:#edf7f3;text-decoration:none}.workspace-nav .drill450-entry:hover{background:#dcefe7}@media(max-width:780px){.workspace-nav .drill450-entry{flex:0 0 auto;min-height:40px;font-size:14px;gap:6px;padding:8px 11px}}
 body{font-size:1rem;line-height:1.6}
 .site-header{background:#fff;color:var(--ink);border-bottom:1px solid var(--line)}
 .header-inner{max-width:none;min-height:76px;padding:0 32px;gap:24px}

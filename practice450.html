@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#147d72">
+  <meta name="description" content="热学450题库逐题练习：作答后立即核对，按原题号练习，本地保存进度。">
+  <title>450题逐题练习 · 热学学习台</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="drill450.css?v=5.4">
+  <script src="vendor/katex/katex.min.js" defer></script>
+  <script src="exam-math.js" defer></script>
+  <script src="exam-assets.js?v=4.2" defer></script>
+  <script src="questions-a.js?v=4" defer></script>
+  <script src="questions-b.js?v=4" defer></script>
+  <script src="questions-c.js?v=4" defer></script>
+  <script src="questions-d.js?v=4" defer></script>
+  <script src="questions-p.js?v=4" defer></script>
+  <script src="questions-t.js?v=4" defer></script>
+  <script src="questions-u.js?v=4" defer></script>
+  <script src="questions-n.js?v=4.1" defer></script>
+  <script src="questions-book-chang.js?v=5.0" defer></script>
+  <script src="questions-book-song.js?v=5.0" defer></script>
+  <script src="questions-450-extra-a.js?v=5.4" defer></script>
+  <script src="questions-450-extra-b.js?v=5.4" defer></script>
+  <script src="questions-450-scans.js?v=5.4" defer></script>
+  <script src="exam-topics.js?v=5.0" defer></script>
+  <script src="drill450-catalog.js?v=5.4" defer></script>
+  <script src="drill450-engine.js?v=5.4" defer></script>
+  <script src="drill450.js?v=5.4" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#exercise">跳到练习题</a>
+  <header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">热</span>热学学习台</a><a class="back-link" href="index.html">返回学习台</a></header>
+  <main class="workspace">
+    <div class="intro"><div><p class="eyebrow">一题一练 · 即时核对</p><h1>450题逐题练习</h1><p class="subtitle">只练《热学450题题库》，按原题号一步步完成。</p></div><span class="local-pill">本地保存 · 无需登录</span></div>
+    <p id="drill-message" class="notice" role="status" hidden></p>
+    <p id="catalog-note" class="notice" hidden></p>
+    <details id="excluded-details" hidden><summary id="excluded-summary"></summary><ul id="excluded-list"></ul></details>
+    <section class="stats" aria-label="练习进度"><div><span>已练 / 可练</span><strong id="answered-count">—</strong></div><div><span>已答对</span><strong id="correct-count">—</strong></div><div><span>待巩固</span><strong id="wrong-count">—</strong></div><div><span>还未练习</span><strong id="unanswered-count">—</strong></div></section>
+    <div class="practice-layout">
+      <div class="exercise-column">
+        <section class="filters card" aria-label="练习范围">
+          <label>练习范围<select id="scope-filter"><option value="all">全部题目</option><option value="unanswered">只练未做题</option><option value="wrong">只练错题</option><option value="correct">已答对的题</option><option value="verified">文字校读版</option><option value="scans">原卷题图</option></select></label>
+          <label>知识点<select id="topic-filter"><option value="">全部知识点</option></select></label>
+          <form id="jump-form"><label for="jump-number">跳转原题号</label><div class="jump-controls"><input id="jump-number" type="number" min="1" max="450" step="1" inputmode="numeric" placeholder="1–450" required><button class="button secondary" type="submit">前往</button></div></form>
+        </section>
+        <section class="card question-card" id="exercise" aria-labelledby="question-stem" tabindex="-1">
+          <div class="question-top"><p id="question-number" class="question-number"></p><div class="chips"><span id="question-type" class="chip"></span><span id="question-topic" class="chip soft"></span></div></div>
+          <h2 id="question-stem" class="stem"></h2>
+          <div id="question-image"></div>
+          <details id="question-reference" hidden><summary>计算参考</summary><div id="reference-content"></div></details>
+          <p id="answer-hint" class="hint"></p>
+          <fieldset id="drill-options"><legend class="sr-only">选择答案</legend></fieldset>
+          <button id="check-answer" class="button primary" type="button" hidden>确认答案</button>
+          <section id="drill-feedback" class="feedback" role="status" aria-live="polite" tabindex="-1" hidden></section>
+          <div class="question-footer"><button id="previous-question" class="button secondary" type="button">上一题</button><button id="retry-question" class="button text-button" type="button" hidden>重做本题</button><button id="next-question" class="button primary" type="button">下一题</button></div>
+        </section>
+        <section id="empty-scope" class="card empty-state" hidden><h2>当前范围没有题目</h2><p>可以切换知识点，或回到全部题目继续练习。</p><button class="button primary" id="show-all" type="button">查看全部题目</button></section>
+      </div>
+      <aside class="side-column">
+        <section class="card number-card"><div class="aside-heading"><h2>题号导航</h2><span id="scope-count"></span></div><p class="legend"><span>未练</span><span class="correct-label">答对</span><span class="wrong-label">待巩固</span></p><div id="drill-grid" class="number-grid"></div><div class="grid-pagination"><button id="grid-previous" class="button secondary" type="button">上页</button><span id="grid-page"></span><button id="grid-next" class="button secondary" type="button">下页</button></div></section>
+        <section class="card records-card"><h2>练习记录</h2><p>自动保存在当前浏览器。换电脑前可导出一份备份。</p><div class="record-actions"><button id="export-drill" class="button secondary" type="button">导出记录</button><button id="import-drill-button" class="button secondary" type="button">导入记录</button><button id="reset-drill" class="button text-button danger" type="button">清空逐题练习记录</button></div><input id="import-drill" type="file" accept=".json,application/json" hidden></section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="figure-dialog"><button id="close-figure" class="button secondary" type="button">关闭大图</button><img id="large-figure" alt="题目示意图放大"></dialog>
+  <noscript><p>请启用 JavaScript 后练习。</p></noscript>
+</body>
+</html>
