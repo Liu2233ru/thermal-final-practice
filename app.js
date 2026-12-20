@@ -336,28 +336,35 @@
     return paper.mode === "past" ? paper.sourceNumbers[index] : index + 1;
   }
 
-  function showPastPapers(focus = true) {
+  function paperSection(paper) {
+    return papers.find(entry => entry.id === paper.paperId)?.kind === "supply" ? "supply" : "past";
+  }
+
+  function showPastPapers(focus = true, section = "past") {
     if (!refreshForAction()) return;
-    screen = "past";
-    activateSection("past");
-    stopExamTimer("往年真题");
+    const supplied = section === "supply";
+    const catalogue = papers.filter(paper => supplied ? paper.kind === "supply" : paper.kind !== "supply");
+    const headingId = supplied ? "supply-heading" : "past-heading";
+    screen = section;
+    activateSection(section);
+    stopExamTimer(supplied ? "供题卷练习" : "往年真题");
     view.innerHTML = `
-      <section class="page-heading" aria-labelledby="past-heading">
-        <div><p class="eyebrow">PAST PAPERS / 原卷练习</p>
-          <h1 id="past-heading" tabindex="-1">按原卷，练一遍考试。</h1>
-          <p class="panel-copy">保留原题顺序和原卷题号，投票题不计入。交卷后再查看答案与解析。</p>
+      <section class="page-heading" aria-labelledby="${headingId}">
+        <div><p class="eyebrow">${supplied ? "SUPPLIED PAPERS / 供题卷" : "PAST PAPERS / 原卷练习"}</p>
+          <h1 id="${headingId}" tabindex="-1">${supplied ? "四套供题卷，逐套练习。" : "按原卷，练一遍考试。"}</h1>
+          <p class="panel-copy">${supplied ? "保留上传试卷的题目、顺序与题量，公式采用 LaTeX 排版。交卷后查看答案与解析。" : "保留原题顺序和原卷题号，投票题不计入。交卷后再查看答案与解析。"}</p>
         </div>
       </section>
       <p class="notice past-paper-note">原卷练习每次保留整套题，不受“跳过做过的题”或模拟卷章节配额影响。保存并退出可暂停计时。</p>
       <div class="past-paper-grid" id="past-paper-list"></div>`;
     const list = document.getElementById("past-paper-list");
-    for (const paper of papers) {
+    for (const paper of catalogue) {
       const card = element("section", "panel past-paper-card");
       card.dataset.paper = paper.id;
       let questions = [], problem = "";
       try { questions = engine.makePastPaper(bank, paper); }
       catch (error) { problem = error.message; }
-      card.append(element("span", "chip", paper.kind === "practice" ? "配套练习卷" : "期末真题"),
+      card.append(element("span", "chip", paper.kind === "supply" ? "供题卷" : paper.kind === "practice" ? "配套练习卷" : "期末真题"),
         element("h2", "", paper.title), element("p", "panel-copy", paper.description));
       const stats = element("div", "past-paper-stats");
       stats.append(element("strong", "", `${paper.expectedCount} 题 · ${paper.expectedMaxScore} 分`),
@@ -378,9 +385,9 @@
       if (problem) card.append(element("p", "notice error", problem));
       list.append(card);
     }
-    if (!papers.length) list.append(element("p", "notice warning", "试卷目录未加载，请刷新页面后再试。"));
+    if (!catalogue.length) list.append(element("p", "notice warning", "试卷目录未加载，请刷新页面后再试。"));
     window.scrollTo(0, 0);
-    if (focus) document.getElementById("past-heading").focus({ preventScroll: true });
+    if (focus) document.getElementById(headingId).focus({ preventScroll: true });
   }
 
   function beginPastPaper(id) {
@@ -390,7 +397,7 @@
       const paper = papers.find(item => item.id === id);
       let questions;
       try { questions = engine.makePastPaper(bank, paper); }
-      catch (error) { showPastPapers(); return; }
+      catch (error) { showPastPapers(true, paperSection({ paperId: id })); return; }
       progress.draft = { mode: "past", paperId: paper.id, paperTitle: paper.title,
         sourceNumbers: paper.items.map(item => item.sourceNumber), timeLimitSeconds: paper.timeLimitSeconds,
         maxScore: questions.reduce((sum, q) => sum + q.points, 0),
@@ -926,7 +933,7 @@
       const meta = element("span", "library-question-meta", `${typeLabel(question.type)} · ${question.points} 分`);
       const topic = topicLabels.get(topicById[question.id]);
       if (topic) meta.append(element("span", "", topic));
-      if (question.archiveOnly === true) meta.append(element("span", "chip", "仅供查阅"));
+      if (question.archiveOnly === true) meta.append(element("span", "chip", question.paperOnly ? "供题卷原题" : "仅供查阅"));
       control.append(title, meta);
       appendSourceLine(control, bankFilters.source ? { source: bankFilters.source } : question);
       row.append(control);
@@ -1519,7 +1526,7 @@
     const numberLabel = document.getElementById("question-number");
     numberLabel.textContent = caption;
     chips.append(element("span", "chip type", typeLabel(item?.type ?? question.type) + "题"));
-    if (review && Number.isInteger(item.score)) {
+    if (review && Number.isFinite(item.score)) {
       chips.append(element("span", "chip " + item.status, `${item.score} / ${item.max} 分 · ${item.label ?? labels[item.status]}`));
     } else {
       chips.append(element("span", "chip", `${question.points} 分`));
@@ -1568,7 +1575,7 @@
   function renderExam(focus = false) {
     const review = screen === "result";
     const paper = review ? result : progress.draft;
-    activateSection(paper.mode === "past" ? "past" : "exam");
+    activateSection(paper.mode === "past" ? paperSection(paper) : "exam");
     if (review) stopExamTimer("交卷结果");
     else startExamTimer();
     view.innerHTML = `
@@ -1626,9 +1633,9 @@
         button("查看错题库", "secondary", () => openLibrary("wrong")),
         button("返回首页", "primary", () => showSetup(true))
       );
-      if (paper.mode === "past") answerActions.append(button("返回往年真题", "secondary", () => showPastPapers()));
+      if (paper.mode === "past") answerActions.append(button(paperSection(paper) === "supply" ? "返回供题卷" : "返回往年真题", "secondary", () => showPastPapers(true, paperSection(paper))));
     } else {
-      answerActions.append(button("保存并退出", "secondary", () => paper.mode === "past" ? showPastPapers() : showSetup(true)), button("交卷", "primary", confirmSubmit));
+      answerActions.append(button("保存并退出", "secondary", () => paper.mode === "past" ? showPastPapers(true, paperSection(paper)) : showSetup(true)), button("交卷", "primary", confirmSubmit));
       answerActions.append(element("p", "panel-copy", "保存并退出会暂停计时，继续作答后接着累计。"));
     }
     if (focus) {
@@ -1768,7 +1775,7 @@
       backupMessage = { text: "导入失败。请选择由本网站导出的答题记录文件。", tone: "error" };
     }
     if (screen === "setup") showSetup();
-    else if (screen === "past") showPastPapers(false);
+    else if (screen === "past" || screen === "supply") showPastPapers(false, screen);
     else if (screen === "overview") learningUI.showOverview(false);
     else if (screen === "mastery") learningUI.showMastery(false);
     else if (screen === "review") learningUI.showReview(false);
@@ -1785,8 +1792,8 @@
         renderLibraryEntries();
       } else if (screen === "records") {
         renderRecordEntries();
-      } else if (screen === "past") {
-        showPastPapers(false);
+      } else if (screen === "past" || screen === "supply") {
+        showPastPapers(false, screen);
       } else if (screen === "overview") {
         learningUI.showOverview(false);
       } else if (screen === "mastery") {
@@ -1847,6 +1854,7 @@
     review: () => { if (refreshForAction()) learningUI.showReview(); },
     exam: () => showSetup(true),
     past: () => showPastPapers(),
+    supply: () => showPastPapers(true, "supply"),
     bank: () => showBank(),
     records: () => showRecords(),
     library: () => openLibrary("wrong"),
@@ -1854,5 +1862,6 @@
   for (const control of sectionNav.querySelectorAll("[data-section]")) {
     control.addEventListener("click", sectionActions[control.dataset.section]);
   }
-  learningUI.showOverview(false);
+  if (new URLSearchParams(window.location.search).get("section") === "supply") showPastPapers(false, "supply");
+  else learningUI.showOverview(false);
 })();

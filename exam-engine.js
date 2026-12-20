@@ -31,6 +31,11 @@
     '表面张力与毛细现象', '相平衡与相变',
   ];
 
+  const validHalfScore = value => Number.isFinite(value) && Number.isInteger(value * 2);
+  const validSourcePoints = value => validHalfScore(value) && value >= 1 && value <= 3;
+  const validSourceType = type => type === 'single' || type === 'multiple';
+  const suppliedAttempt = record => record.mode === 'past' && /^supply-[1-4]$/.test(record.paperId);
+
   function validateBank(bank) {
     if (!Array.isArray(bank) || bank.length === 0) {
       throw new Error('未能加载题库。');
@@ -41,7 +46,9 @@
         throw new Error('题库中有重复或无效的题目编号。');
       }
       const { id, type, points, stem, options, answer, image, optionImages } = question;
-      if (!blueprint.some((group) => group.type === type && group.points === points)) {
+      if (!blueprint.some((group) => group.type === type && group.points === points)
+          && !(question.paperOnly === true && question.archiveOnly === true
+            && validSourceType(type) && validSourcePoints(points))) {
         throw new Error(`题目 ${id} 的题型或分值有误。`);
       }
       if (typeof stem !== 'string' || (!stem.trim() && !image)
@@ -139,7 +146,7 @@
 
   function preparePastPaper(bank, paper) {
     if (!paper || !validId(paper.id) || !validPaperTitle(paper.title)
-        || !['exam', 'practice'].includes(paper.kind) || !validPastTimeLimit(paper.timeLimitSeconds)
+        || !['exam', 'practice', 'supply'].includes(paper.kind) || !validPastTimeLimit(paper.timeLimitSeconds)
         || !Array.isArray(paper.items) || !Number.isInteger(paper.expectedCount)
         || paper.expectedCount < 1 || paper.expectedCount > 120 || paper.items.length !== paper.expectedCount
         || !Number.isInteger(paper.expectedMaxScore) || paper.expectedMaxScore < paper.expectedCount
@@ -168,7 +175,9 @@
       if (!original) throw new Error(`原卷第 ${item.sourceNumber} 题缺失，无法完整恢复试卷。`);
       const type = item.type === undefined ? original.type : item.type;
       const points = item.points === undefined ? original.points : item.points;
-      if (!blueprint.some(group => group.type === type && group.points === points)) {
+      if (!blueprint.some(group => group.type === type && group.points === points)
+          && !(paper.kind === 'supply' && original.paperOnly === true && original.archiveOnly === true
+            && validSourceType(type) && validSourcePoints(points))) {
         throw new Error(`原卷第 ${item.sourceNumber} 题的题型或分值无效。`);
       }
       // A paper may contain archived duplicates. That flag only excludes them
@@ -383,7 +392,7 @@
       if (selected.length && validChoices && selected.length === correct.length) {
         score = question.points;
       } else if (selected.length && validChoices && question.type === 'multiple') {
-        score = 1;
+        score = question.points / 2;
       }
       return { id: question.id, type: question.type, score, max: question.points, selected, correct };
     });
@@ -458,7 +467,7 @@
   function validAttempt(attempt) {
     return attempt && validId(attempt.id) && validDate(attempt.date)
       && validPaper(attempt, attempt.total)
-      && Number.isInteger(attempt.score) && attempt.score >= 0
+      && (suppliedAttempt(attempt) ? validHalfScore(attempt.score) : Number.isInteger(attempt.score)) && attempt.score >= 0
       && attempt.score <= (attempt.mode === 'chapter' || attempt.mode === 'past' ? attempt.maxScore : 100)
       && Number.isInteger(attempt.answered) && attempt.answered >= 0 && attempt.answered <= attempt.total;
   }
@@ -480,9 +489,9 @@
     const items = results.map((item) => {
       if (!item || !validId(item.id) || seen.has(item.id)
           || !validOptionIndexes(item.selected) || !validOptionIndexes(item.correct)
-          || !item.correct.length || !Number.isInteger(item.max) || item.max < 1 || item.max > 3
-          || (item.type !== undefined && !blueprint.some(({ type, points }) => type === item.type && points === item.max))
-          || !Number.isInteger(item.score) || item.score < 0 || item.score > item.max
+          || !item.correct.length || !(suppliedAttempt(attempt) ? validSourcePoints(item.max) : Number.isInteger(item.max) && item.max >= 1 && item.max <= 3)
+          || (item.type !== undefined && !(suppliedAttempt(attempt) ? validSourceType(item.type) : blueprint.some(({ type, points }) => type === item.type && points === item.max)))
+          || !(suppliedAttempt(attempt) ? validHalfScore(item.score) : Number.isInteger(item.score)) || item.score < 0 || item.score > item.max
           || (!item.selected.length && item.score > 0)) {
         throw new Error('备份中的试卷明细无效。');
       }
@@ -507,8 +516,8 @@
     }
     return Object.fromEntries(Object.entries(history).map(([id, item]) => {
       if (!validId(id) || !item || !validOptionIndexes(item.selected) || !item.selected.length
-          || !validDate(item.date) || !Number.isInteger(item.max) || item.max < 1 || item.max > 3
-          || !Number.isInteger(item.score) || item.score < 0 || item.score > item.max
+          || !validDate(item.date) || !(/^supply-[1-4]-\d+$/.test(id) ? validSourcePoints(item.max) : Number.isInteger(item.max) && item.max >= 1 && item.max <= 3)
+          || !(/^supply-[1-4]-\d+$/.test(id) ? validHalfScore(item.score) : Number.isInteger(item.score)) || item.score < 0 || item.score > item.max
           || typeof item.hadMistake !== 'boolean'
           || (item.wrongUpdatedAt !== undefined && !validDate(item.wrongUpdatedAt))) {
         throw new Error('备份中的已做题记录无效。');
